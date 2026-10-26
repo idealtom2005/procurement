@@ -1,0 +1,26 @@
+# Go
+*.exe
+*.test
+*.out
+/bin/
+/dist/
+vendor/
+
+# 配置和密钥
+.env
+.env.*
+!.env.example
+config.local.*
+
+# 前端
+node_modules/
+
+# 运行时数据
+*.log
+/data/
+/volumes/
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
