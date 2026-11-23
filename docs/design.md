@@ -1,7 +1,7 @@
 # P1 采购系统设计（P1-D）
 
 > 这份文档是 P1 的设计依据，当参考书查，不用通读。代码按这里的表和接口写，README 从这里摘。
-> 文中"单元"一列和"在哪个单元用到"写的是旧编号（P1-2 到 P1-6）；现在对应 `BYTEDANCE_PLAN.md` 阶段三（骨架）和阶段四（4-1 到 4-8）。
+> 文中"单元"一列和"在哪个单元用到"写的是旧编号（P1-2 到 P1-6）；现在对应 `BYTEDANCE_PLAN.md` 阶段三（骨架）和阶段四（4-1 到 4-10）。
 > 建表 SQL：[migrations/001_schema.sql](../migrations/001_schema.sql)；验证脚本：[p1-1_demo.sql](p1-1_demo.sql)（第 7 节有实际输出）。
 
 ## 1. 业务流程
@@ -10,10 +10,10 @@
 
 研发部张三要给新员工买 **20 台显示器（每台 1500）和 20 个键盘（每个 200）**，一共 34000 元。
 
-1. **采购申请（PR，Purchase Request）**：张三在系统里填申请：买什么、买多少、预估单价、建议哪家供应商。先存成草稿，确认后提交。
+1. **采购申请（PR，Purchase Request）**：张三在系统里填申请：买什么、买多少、预估单价。**不选供应商**，供应商由采购员决定。先存成草稿，确认后提交。
 2. **审批**：34000 在 1 万到 5 万之间，按公司规定要审两级：部门经理李四先审，财务总监王五再审。任何一级驳回，申请就退回给张三。
-3. **采购订单（PO，Purchase Order）**：两级都通过后，系统生成一张采购订单发给供应商华信电子。订单是合同：单价、数量从这一刻起定死。
-4. **收货（GR，Goods Receipt）**：华信电子分两批送货。第一批到了 12 台显示器和 20 个键盘，采购员陈七清点后在系统里登记一张收货单；剩下 8 台显示器下周到。
+3. **采购订单（PO，Purchase Order）**：两级都通过后，采购员陈七从准入过的供应商里比价，选定华信电子，下一张采购订单。订单是合同：单价、数量从这一刻起定死。
+4. **收货（GR，Goods Receipt）**：华信电子分两批送货。第一批到了 12 台显示器和 20 个键盘，**申请人张三**清点后在系统里确认收货；剩下 8 台显示器下周到。采购员不能自己收货。
 5. **发票**：华信电子按已经送到的货开了一张 22000 元的发票（12 × 1500 + 20 × 200）。
 6. **三单匹配**：陈七把发票录进系统，系统把**订单、收货单、发票**三方对一遍：发票上的单价和订单一致吗？发票上的数量超过实际收到的了吗？都对得上，这张发票才能付款。
 
@@ -51,10 +51,10 @@
 
 | 角色 | `user.role` | 做什么 |
 |---|---|---|
-| 申请人 | `requester` | 建申请、提交、撤回，只看自己的申请 |
+| 申请人 | `requester` | 建申请、提交、撤回，**确认收货**，只看自己的申请 |
 | 审批人 | `approver` | 审批轮到自己级别的申请。`approval_level`：1 部门经理，2 财务总监，3 总经理 |
-| 采购员 | `buyer` | 维护供应商和物料，下订单，收货，录发票 |
-| 管理员 | `admin` | 管用户、维护主数据，所有单据只读；**不能审批、不能下单**（职责分离：管账号的人不能同时批钱） |
+| 采购员 | `buyer` | 引入供应商（要管理员审核）、维护物料，比价下订单，录发票；**不能自己收货** |
+| 管理员 | `admin` | 管用户、**审核供应商准入**，所有单据只读；**不能审批、不能下单**（职责分离） |
 
 ### 2.2 权限点
 
@@ -64,12 +64,15 @@
 |---|:-:|:-:|:-:|:-:|
 | `user:manage` 管用户 | | | | ✓ |
 | `supplier:read` / `material:read` | ✓ | ✓ | ✓ | ✓ |
-| `supplier:write` / `material:write` | | | ✓ | ✓ |
+| `supplier:create` 引入、修改供应商（新建的是"待审核"） | | | ✓ | |
+| `supplier:review` 审核供应商准入、停用供应商 | | | | ✓ |
+| `material:write` 维护物料 | | | ✓ | ✓ |
 | `pr:read` 看申请 | ✓ | ✓ | ✓ | ✓ |
 | `pr:create` 建、改、提交、撤回申请 | ✓ | | | |
 | `pr:approve` 审批 | | ✓ | | |
-| `po:read` 看订单、收货、发票 | | | ✓ | ✓ |
-| `po:write` 下单、收货、录发票 | | | ✓ | |
+| `po:read` 看订单、收货、发票（申请人只看自己申请的） | ✓ | | ✓ | ✓ |
+| `po:write` 比价下单、录发票 | | | ✓ | |
+| `receipt:confirm` 确认收货（只能确认自己申请的订单） | ✓ | | | |
 
 ### 2.3 数据权限（能看哪些行）
 
@@ -174,6 +177,8 @@
 
 **订单 `purchase_order.status`**：1 待收货、2 部分收货、3 已收齐、4 已完成（发票全部匹配通过，可以付款）、5 已取消。
 
+**供应商 `supplier.status`**（准入）：1 待审核、2 启用、3 驳回、4 停用。只有启用的能被选来下单；审核人不能是引入这家供应商的人。
+
 **发票 `invoice.match_status`**：1 待匹配、2 匹配通过、3 有差异（原因写在 `match_note`）。
 
 ## 5. 三单匹配规则（简化版，P1-5 实现）
@@ -214,9 +219,11 @@
 | P1-2 | PATCH | `/users/:id` | `user:manage` | 改角色、审批级别，启用或停用 |
 | P1-3 | GET | `/suppliers` | `supplier:read` | 分页，按名称搜索 |
 | P1-3 | GET | `/suppliers/:id` | `supplier:read` | 详情，走 Redis 缓存 |
-| P1-3 | POST | `/suppliers` | `supplier:write` | 新建 |
-| P1-3 | PUT | `/suppliers/:id` | `supplier:write` | 修改，改完删缓存 |
-| P1-3 | PATCH | `/suppliers/:id/status` | `supplier:write` | 启用、停用 |
+| P1-3 | POST | `/suppliers` | `supplier:create` | 引入新供应商，状态为"待审核" |
+| P1-3 | PUT | `/suppliers/:id` | `supplier:create` | 修改，改完删缓存 |
+| P1-3 | POST | `/suppliers/:id/approve` | `supplier:review` | 准入审核通过 → 启用；审核人不能是引入人 |
+| P1-3 | POST | `/suppliers/:id/reject` | `supplier:review` | 准入驳回，写原因 |
+| P1-3 | PATCH | `/suppliers/:id/status` | `supplier:review` | 停用、重新启用 |
 | P1-3 | GET | `/materials` | `material:read` | 分页，按名称、分类搜索 |
 | P1-3 | GET | `/materials/:id` | `material:read` | 详情，走 Redis 缓存 |
 | P1-3 | POST | `/materials` | `material:write` | 新建 |
@@ -231,10 +238,10 @@
 | P1-4 | GET | `/approvals/todo` | `pr:approve` | 待我审批 |
 | P1-4 | POST | `/purchase-requests/:id/approve` | `pr:approve` | 通过（乐观锁） |
 | P1-4 | POST | `/purchase-requests/:id/reject` | `pr:approve` | 驳回，必须填意见 |
-| P1-5 | POST | `/purchase-orders` | `po:write` | 由已批准的申请生成订单，传 `pr_id`；重复提交只生成一张（P1-6 改成审批通过后自动生成，调的是同一个 service 方法） |
+| P1-5 | POST | `/purchase-orders` | `po:write` | 由已批准的申请下单：传 `pr_id`、选定的供应商（必须是启用状态）、每行成交价；重复提交只生成一张（4-8 改成审批通过后通知采购员、生成待下单） |
 | P1-5 | GET | `/purchase-orders` | `po:read` | 列表 |
 | P1-5 | GET | `/purchase-orders/:id` | `po:read` | 详情，含明细、收货单、发票 |
-| P1-5 | POST | `/purchase-orders/:id/receipts` | `po:write` | 收货，可以分批 |
+| P1-5 | POST | `/purchase-orders/:id/receipts` | `receipt:confirm` | 申请人确认收货，可以分批；只能确认自己申请的订单 |
 | P1-5 | POST | `/invoices` | `po:write` | 录入发票，录完自动三单匹配 |
 | P1-5 | GET | `/invoices/:id` | `po:read` | 详情，含匹配结果 |
 | P1-5 | POST | `/invoices/:id/rematch` | `po:write` | 补收货后重新匹配 |
@@ -297,9 +304,8 @@ affected_rows = 0
 | 这里的做法 | 真实系统 |
 |---|---|
 | 一张申请只对应一个供应商、只生成一张订单 | 多张申请合并成一张订单，或一张申请拆给几家供应商 |
-| 申请时就选好供应商 | 采购员询价、比价、招标后再定（P2 助手做一个简化的比价） |
+| 比价不强制 3 家；成交价超出申请价不重新审批 | 至少 3 家报价由供应商自己在系统里提交；成交价超出申请一定比例要重新审批 |
 | 发票不含税，单价必须完全相等 | 价税分离，有税率、税额；单价、金额允许一定容差 |
 | 审批人按级别审所有部门的单 | 部门经理只审本部门的；审批规则可在后台配置 |
-| 采购员登记收货 | 仓库或申请人确认收货 |
 | 一张发票只对一张订单 | 一张发票可以对多张订单 |
 | 不做预算、合同、付款 | 申请时占用预算，下单关联合同，匹配通过后推给财务付款 |

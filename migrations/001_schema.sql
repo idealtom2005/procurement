@@ -1,4 +1,4 @@
--- P1 采购系统建表（P1-1 设计，P1-2 起所有代码按这份表结构写）
+-- 采购系统建表（1-1、1-2 设计；阶段三起所有代码按这份表结构写）
 --
 -- 约定（为什么这样定，见 docs/design.md 第 3 节）：
 --   主键      BIGINT UNSIGNED 自增
@@ -34,13 +34,18 @@ CREATE TABLE supplier (
   name          VARCHAR(100) NOT NULL,
   contact_name  VARCHAR(32)  NOT NULL DEFAULT '',
   contact_phone VARCHAR(20)  NOT NULL DEFAULT '',
-  status        TINYINT      NOT NULL DEFAULT 1 COMMENT '1 启用 2 停用（停用后不能再被新申请选中，历史单据照常显示）',
+  status        TINYINT      NOT NULL DEFAULT 1 COMMENT '准入状态：1 待审核 2 启用 3 驳回 4 停用。只有启用的能被选来下单；停用后历史单据照常显示',
+  created_by    BIGINT UNSIGNED NOT NULL COMMENT '引入这家供应商的采购员 → user.id',
+  reviewed_by   BIGINT UNSIGNED NULL COMMENT '审核资质的管理员 → user.id，不能和 created_by 是同一个人',
+  reviewed_at   DATETIME(3)  NULL,
+  review_note   VARCHAR(200) NOT NULL DEFAULT '' COMMENT '审核意见，驳回时写原因',
   created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   UNIQUE KEY uk_code (code),
-  KEY idx_name (name)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='供应商';
+  KEY idx_name (name),
+  KEY idx_status (status) COMMENT '管理员的待审核列表；下单时只列启用的'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='供应商（新建后要经管理员准入审核）';
 
 CREATE TABLE material (
   id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -59,15 +64,14 @@ CREATE TABLE material (
   KEY idx_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='物料';
 
--- ========== 采购申请和审批（P1-4） ==========
+-- ========== 采购申请和审批（4-3 并发审批） ==========
 
 CREATE TABLE purchase_request (
   id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   pr_no         VARCHAR(32)     NOT NULL COMMENT '申请单号，如 PR20261121000001，给人看、对外沟通用',
   title         VARCHAR(100)    NOT NULL,
   reason        VARCHAR(500)    NOT NULL DEFAULT '' COMMENT '申请理由',
-  requester_id  BIGINT UNSIGNED NOT NULL COMMENT '申请人 → user.id',
-  supplier_id   BIGINT UNSIGNED NOT NULL COMMENT '建议供应商 → supplier.id（简化：一张申请只对应一个供应商）',
+  requester_id  BIGINT UNSIGNED NOT NULL COMMENT '申请人 → user.id。申请人不选供应商，供应商由采购员下单时比价决定',
   total_amount  DECIMAL(14,2)   NOT NULL DEFAULT 0 COMMENT '预估总额 = 明细金额之和，决定要审几级',
   expected_date DATE            NULL COMMENT '期望到货日期',
   status        TINYINT         NOT NULL DEFAULT 1 COMMENT '1 草稿 2 审批中 3 已批准 4 已驳回 5 已撤回 6 已下单',
@@ -113,21 +117,21 @@ CREATE TABLE approval_record (
   KEY idx_approver (approver_id)                COMMENT '我审过的'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审批记录，提交时按金额一次生成所有步骤';
 
--- ========== 采购订单、收货、发票（P1-5） ==========
+-- ========== 采购订单、收货、发票（3-1 骨架、4-7 防重复） ==========
 
 CREATE TABLE purchase_order (
   id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   po_no        VARCHAR(32)     NOT NULL COMMENT '订单号，如 PO20261121000001',
   pr_id        BIGINT UNSIGNED NOT NULL COMMENT '来源申请 → purchase_request.id',
-  supplier_id  BIGINT UNSIGNED NOT NULL COMMENT '→ supplier.id，从申请带过来',
-  buyer_id     BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '下单的采购员 → user.id；0 表示审批通过后由系统自动生成（P1-6）',
+  supplier_id  BIGINT UNSIGNED NOT NULL COMMENT '采购员比价后选定的供应商 → supplier.id，必须是启用状态',
+  buyer_id     BIGINT UNSIGNED NOT NULL COMMENT '下单的采购员 → user.id',
   total_amount DECIMAL(14,2)   NOT NULL COMMENT '订单总额 = 明细金额之和',
   status       TINYINT         NOT NULL DEFAULT 1 COMMENT '1 待收货 2 部分收货 3 已收齐 4 已完成（发票全部匹配通过） 5 已取消',
   created_at   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   UNIQUE KEY uk_po_no (po_no),
-  UNIQUE KEY uk_pr_id (pr_id) COMMENT '一张申请只能生成一张订单：重复下单的最后一道防线（P1-5 幂等、P1-6 消费幂等都靠它）',
+  UNIQUE KEY uk_pr_id (pr_id) COMMENT '一张申请只能生成一张订单：重复下单的最后一道防线（4-7 幂等、4-8 消费幂等都靠它）',
   KEY idx_supplier_created (supplier_id, created_at),
   KEY idx_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='采购订单（PO）';
@@ -140,7 +144,7 @@ CREATE TABLE po_item (
   spec          VARCHAR(100)    NOT NULL DEFAULT '' COMMENT '下单时的规格快照',
   unit          VARCHAR(16)     NOT NULL COMMENT '下单时的单位快照',
   quantity      INT UNSIGNED    NOT NULL COMMENT '订购数量',
-  unit_price    DECIMAL(14,2)   NOT NULL COMMENT '成交单价（订单是合同，价格定死，物料参考价以后再变也不影响）',
+  unit_price    DECIMAL(14,2)   NOT NULL COMMENT '成交单价：采购员和供应商谈定的价格，订单是合同，价格定死（申请里的 est_price 只是预估）',
   amount        DECIMAL(14,2)   NOT NULL COMMENT 'quantity × unit_price',
   received_qty  INT UNSIGNED    NOT NULL DEFAULT 0 COMMENT '累计已收货数量',
   invoiced_qty  INT UNSIGNED    NOT NULL DEFAULT 0 COMMENT '累计已开票且匹配通过的数量',
@@ -156,7 +160,7 @@ CREATE TABLE goods_receipt (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   gr_no       VARCHAR(32)     NOT NULL COMMENT '收货单号，如 GR20261121000001',
   po_id       BIGINT UNSIGNED NOT NULL COMMENT '→ purchase_order.id，一张订单可以分几次到货',
-  receiver_id BIGINT UNSIGNED NOT NULL COMMENT '收货人 → user.id',
+  receiver_id BIGINT UNSIGNED NOT NULL COMMENT '确认收货的人 → user.id，必须是这张单的申请人（采购员不能自己收货）',
   received_at DATETIME(3)     NOT NULL,
   remark      VARCHAR(200)    NOT NULL DEFAULT '',
   created_at  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),

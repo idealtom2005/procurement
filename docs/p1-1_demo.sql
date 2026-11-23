@@ -19,8 +19,9 @@ INSERT INTO user (id, username, password_hash, real_name, role, approval_level) 
   (5, 'chenqi',   'x', '陈七', 'buyer',     0),
   (6, 'admin',    'x', '管理员', 'admin',   0);
 
-INSERT INTO supplier (id, code, name, contact_name, contact_phone) VALUES
-  (1, 'S001', '华信电子', '刘经理', '13800000000');
+-- 采购员陈七（5）引入华信电子，管理员（6）审核通过 → 启用（2）
+INSERT INTO supplier (id, code, name, contact_name, contact_phone, status, created_by, reviewed_by, reviewed_at, review_note) VALUES
+  (1, 'S001', '华信电子', '刘经理', '13800000000', 2, 5, 6, NOW(3), '营业执照、开票资质齐全');
 
 INSERT INTO material (id, code, name, spec, unit, category, ref_price) VALUES
   (1, 'M001', '27 寸显示器', '2K IPS', '台', '电脑外设', 1500.00),
@@ -28,8 +29,9 @@ INSERT INTO material (id, code, name, spec, unit, category, ref_price) VALUES
 
 -- ---------- 1. 张三提交申请：20 台显示器 + 20 个键盘，共 34000 ----------
 -- 34000 在 1 万到 5 万之间 → 要审 2 级：部门经理、财务总监
-INSERT INTO purchase_request (id, pr_no, title, requester_id, supplier_id, total_amount, status, current_step, version, submitted_at)
-VALUES (1, 'PR20261121000001', '研发部新员工显示器和键盘', 1, 1, 34000.00, 2, 1, 1, NOW(3));
+-- 申请人不选供应商，只写物料、数量、预估价
+INSERT INTO purchase_request (id, pr_no, title, requester_id, total_amount, status, current_step, version, submitted_at)
+VALUES (1, 'PR20261121000001', '研发部新员工显示器和键盘', 1, 34000.00, 2, 1, 1, NOW(3));
 INSERT INTO pr_item (pr_id, material_id, quantity, est_price, amount) VALUES
   (1, 1, 20, 1500.00, 30000.00),
   (1, 2, 20,  200.00,  4000.00);
@@ -49,7 +51,7 @@ UPDATE purchase_request SET current_step = 2, version = version + 1 WHERE id = 1
 UPDATE approval_record SET status = 2, approver_id = 3, comment = '同意', acted_at = NOW(3) WHERE pr_id = 1 AND step_no = 2;
 UPDATE purchase_request SET status = 3, version = version + 1 WHERE id = 1 AND version = 2;
 
--- ---------- 3. 生成订单（价格、名称做快照） ----------
+-- ---------- 3. 采购员陈七比价后选定华信电子（启用状态）下单；成交价、名称做快照 ----------
 INSERT INTO purchase_order (id, po_no, pr_id, supplier_id, buyer_id, total_amount, status)
 VALUES (1, 'PO20261121000001', 1, 1, 5, 34000.00, 1);
 -- 清空过表，自增从 1 开始：显示器这行 po_item.id = 1，键盘 = 2
@@ -59,7 +61,8 @@ FROM pr_item pi JOIN material m ON m.id = pi.material_id WHERE pi.pr_id = 1 ORDE
 UPDATE purchase_request SET status = 6, version = version + 1 WHERE id = 1 AND version = 3;
 
 -- ---------- 4. 第一次到货：显示器 12 台、键盘 20 个 ----------
-INSERT INTO goods_receipt (id, gr_no, po_id, receiver_id, received_at) VALUES (1, 'GR20261125000001', 1, 5, '2026-11-25 10:00:00');
+-- 收货由申请人张三（1）确认，不是采购员
+INSERT INTO goods_receipt (id, gr_no, po_id, receiver_id, received_at) VALUES (1, 'GR20261125000001', 1, 1, '2026-11-25 10:00:00');
 INSERT INTO gr_item (gr_id, po_item_id, quantity) VALUES (1, 1, 12), (1, 2, 20);
 UPDATE po_item SET received_qty = received_qty + 12 WHERE id = 1 AND received_qty + 12 <= quantity;
 UPDATE po_item SET received_qty = received_qty + 20 WHERE id = 2 AND received_qty + 20 <= quantity;
