@@ -1,0 +1,40 @@
+# 本地开发用的 MySQL 和 Redis（从原来的 T5-docker 搬过来，项目名保持 t5，数据卷不变）。Go 代码连：
+#   MySQL  127.0.0.1:3307   (root / root；P1 用库 procurement_p1，第一次要按 README 建库建表)
+#   Redis  127.0.0.1:6380   (无密码)
+# 宿主端口用 3307/6380，是因为 Ubuntu 里的原生 MySQL/Redis 已占 3306/6379。
+# 密码只用于本地开发，不要用于线上。
+
+name: t5
+
+services:
+  mysql:
+    image: mysql:8.4
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: procurement
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  redis:
+    image: redis:7.4
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mysql_data:
+  redis_data:

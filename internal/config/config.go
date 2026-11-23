@@ -1,0 +1,97 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Config 和 config.yaml 的结构一一对应。
+type Config struct {
+	Server ServerConfig `yaml:"server"`
+	Log    LogConfig    `yaml:"log"`
+	MySQL  MySQLConfig  `yaml:"mysql"`
+}
+
+type ServerConfig struct {
+	Port int    `yaml:"port"`
+	Mode string `yaml:"mode"`
+}
+
+type LogConfig struct {
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
+}
+
+type MySQLConfig struct {
+	DSN             string        `yaml:"dsn"`
+	MaxOpenConns    int           `yaml:"max_open_conns"`
+	MaxIdleConns    int           `yaml:"max_idle_conns"`
+	ConnMaxLifetime time.Duration `yaml:"conn_max_lifetime"` // yaml 里写 "1h"、"30m"，yaml.v3 会解析成 time.Duration
+	SlowThreshold   time.Duration `yaml:"slow_threshold"`
+	SQLLog          bool          `yaml:"sql_log"`
+}
+
+// defaults 返回默认配置。配置文件里没写的项保持这里的值。
+func defaults() Config {
+	return Config{
+		Server: ServerConfig{Port: 8080, Mode: "debug"},
+		Log:    LogConfig{Level: "info", Format: "text"},
+		MySQL: MySQLConfig{
+			MaxOpenConns:    20,
+			MaxIdleConns:    10,
+			ConnMaxLifetime: time.Hour,
+			SlowThreshold:   200 * time.Millisecond,
+		},
+	}
+}
+
+// Load 按"默认值 → 文件 → 环境变量"的顺序得到最终配置，然后校验。
+func Load(path string) (*Config, error) {
+	cfg := defaults()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("读取配置文件 %s: %w", path, err)
+	}
+	// 往已经填了默认值的结构体里解析：文件里有的字段覆盖，没有的保持默认
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("解析配置文件 %s: %w", path, err)
+	}
+
+	overrideFromEnv(&cfg)
+
+	if err := cfg.validate(); err != nil {
+		return nil, fmt.Errorf("配置不合法: %w", err)
+	}
+	return &cfg, nil
+}
+
+// overrideFromEnv：部署时不改文件，用环境变量覆盖（P1-9 的 compose 里 MySQL 地址就不是 127.0.0.1:3307）
+func overrideFromEnv(cfg *Config) {
+	if v := os.Getenv("MYSQL_DSN"); v != "" {
+		cfg.MySQL.DSN = v
+	}
+	if v := os.Getenv("LOG_LEVEL"); v != "" {
+		cfg.Log.Level = v
+	}
+}
+
+// validate 只检查"填错了程序一定跑不起来"的项，启动时就失败，比跑到一半才报错好查
+func (c *Config) validate() error {
+	var errs []error
+	if c.Server.Port <= 0 || c.Server.Port > 65535 {
+		errs = append(errs, fmt.Errorf("server.port 应在 1-65535，实际 %d", c.Server.Port))
+	}
+	if c.MySQL.DSN == "" {
+		errs = append(errs, errors.New("mysql.dsn 为空"))
+	}
+	if c.Log.Format != "text" && c.Log.Format != "json" {
+		errs = append(errs, fmt.Errorf("log.format 只能是 text 或 json，实际 %q", c.Log.Format))
+	}
+	// errors.Join 把多个错误合成一个，一次把所有问题都报出来；errs 为空时返回 nil
+	return errors.Join(errs...)
+}

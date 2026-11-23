@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="880" viewBox="0 0 680 880" font-family="'Microsoft YaHei','PingFang SC','Segoe UI',Arial,sans-serif">
+<style>
+.t{font-size:14px;fill:#2C2C2A}.s{font-size:12px;fill:#5F5E5A}.b{font-size:14px;font-weight:bold;fill:#2C2C2A}.k{font-size:12px;font-weight:bold;fill:#2C2C2A}.r{font-size:11px;fill:#5F5E5A}
+.gray{fill:#F1EFE8;stroke:#5F5E5A}.teal{fill:#E1F5EE;stroke:#0F6E56}.blue{fill:#E6F1FB;stroke:#185FA5}.amber{fill:#FAEEDA;stroke:#854F0B}.purple{fill:#EEEDFE;stroke:#534AB7}
+rect{stroke-width:1}
+</style>
+<defs>
+<marker id="mg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="680" height="880" fill="#ffffff" stroke="none"/>
+
+<!-- ===== 主数据 ===== -->
+<rect class="gray" x="30" y="36" width="190" height="98" rx="8"/>
+<text class="b" x="42" y="54">user 用户</text>
+<line x1="30" y1="62" x2="220" y2="62" stroke="#5F5E5A"/>
+<text class="s" x="42" y="77">id PK</text>
+<text class="s" x="42" y="93">username UK</text>
+<text class="s" x="42" y="109">role · approval_level</text>
+<text class="s" x="42" y="125">status（1 启用 2 停用）</text>
+
+<rect class="gray" x="250" y="36" width="190" height="98" rx="8"/>
+<text class="b" x="262" y="54">supplier 供应商</text>
+<line x1="250" y1="62" x2="440" y2="62" stroke="#5F5E5A"/>
+<text class="s" x="262" y="77">id PK</text>
+<text class="s" x="262" y="93">code UK</text>
+<text class="s" x="262" y="109">name · 联系人 · 电话</text>
+<text class="s" x="262" y="125">status</text>
+
+<rect class="gray" x="470" y="36" width="190" height="98" rx="8"/>
+<text class="b" x="482" y="54">material 物料</text>
+<line x1="470" y1="62" x2="660" y2="62" stroke="#5F5E5A"/>
+<text class="s" x="482" y="77">id PK</text>
+<text class="s" x="482" y="93">code UK</text>
+<text class="s" x="482" y="109">name · spec · unit</text>
+<text class="s" x="482" y="125">ref_price · status</text>
+
+<text class="s" x="345" y="153" text-anchor="middle">下面各表用 xx_id 引用这三张表（图里写成 → user），不画连线</text>
+
+<!-- ===== 申请和审批 ===== -->
+<rect class="teal" x="30" y="178" width="190" height="146" rx="8"/>
+<text class="b" x="42" y="196">purchase_request 申请</text>
+<line x1="30" y1="204" x2="220" y2="204" stroke="#0F6E56"/>
+<text class="s" x="42" y="219">id PK</text>
+<text class="s" x="42" y="235">pr_no UK</text>
+<text class="s" x="42" y="251">requester_id → user</text>
+<text class="s" x="42" y="267">supplier_id → supplier</text>
+<text class="s" x="42" y="283">total_amount（决定审几级）</text>
+<text class="s" x="42" y="299">status · current_step</text>
+<text class="k" x="42" y="315">version（乐观锁）</text>
+
+<rect class="teal" x="250" y="178" width="190" height="98" rx="8"/>
+<text class="b" x="262" y="196">pr_item 申请明细</text>
+<line x1="250" y1="204" x2="440" y2="204" stroke="#0F6E56"/>
+<text class="s" x="262" y="219">id PK</text>
+<text class="s" x="262" y="235">pr_id + material_id UK</text>
+<text class="s" x="262" y="251">material_id → material</text>
+<text class="s" x="262" y="267">quantity · est_price · amount</text>
+
+<rect class="teal" x="470" y="178" width="190" height="114" rx="8"/>
+<text class="b" x="482" y="196">approval_record 审批</text>
+<line x1="470" y1="204" x2="660" y2="204" stroke="#0F6E56"/>
+<text class="s" x="482" y="219">id PK</text>
+<text class="s" x="482" y="235">pr_id + step_no UK</text>
+<text class="s" x="482" y="251">required_level</text>
+<text class="s" x="482" y="267">status · comment · acted_at</text>
+<text class="s" x="482" y="283">approver_id → user</text>
+
+<!-- ===== 订单 ===== -->
+<rect class="amber" x="30" y="358" width="190" height="130" rx="8"/>
+<text class="b" x="42" y="376">purchase_order 订单</text>
+<line x1="30" y1="384" x2="220" y2="384" stroke="#854F0B"/>
+<text class="s" x="42" y="399">id PK</text>
+<text class="s" x="42" y="415">po_no UK</text>
+<text class="k" x="42" y="431">pr_id UK（防重复下单）</text>
+<text class="s" x="42" y="447">supplier_id · buyer_id</text>
+<text class="s" x="42" y="463">total_amount</text>
+<text class="s" x="42" y="479">status</text>
+
+<rect class="amber" x="250" y="358" width="190" height="162" rx="8"/>
+<text class="b" x="262" y="376">po_item 订单明细</text>
+<line x1="250" y1="384" x2="440" y2="384" stroke="#854F0B"/>
+<text class="s" x="262" y="399">id PK</text>
+<text class="s" x="262" y="415">po_id</text>
+<text class="s" x="262" y="431">material_id → material</text>
+<text class="k" x="262" y="447">名称、规格、单位（快照）</text>
+<text class="s" x="262" y="463">quantity · unit_price</text>
+<text class="s" x="262" y="479">amount</text>
+<text class="k" x="262" y="495">received_qty（已收）</text>
+<text class="k" x="262" y="511">invoiced_qty（已开票）</text>
+
+<!-- ===== 收货 ===== -->
+<rect class="blue" x="30" y="556" width="190" height="114" rx="8"/>
+<text class="b" x="42" y="574">goods_receipt 收货单</text>
+<line x1="30" y1="582" x2="220" y2="582" stroke="#185FA5"/>
+<text class="s" x="42" y="597">id PK</text>
+<text class="s" x="42" y="613">gr_no UK</text>
+<text class="s" x="42" y="629">po_id</text>
+<text class="s" x="42" y="645">receiver_id → user</text>
+<text class="s" x="42" y="661">received_at</text>
+
+<rect class="blue" x="250" y="556" width="190" height="98" rx="8"/>
+<text class="b" x="262" y="574">gr_item 收货明细</text>
+<line x1="250" y1="582" x2="440" y2="582" stroke="#185FA5"/>
+<text class="s" x="262" y="597">id PK</text>
+<text class="s" x="262" y="613">gr_id</text>
+<text class="s" x="262" y="629">po_item_id</text>
+<text class="s" x="262" y="645">quantity（本次实收）</text>
+
+<!-- ===== 发票 ===== -->
+<rect class="purple" x="30" y="706" width="190" height="114" rx="8"/>
+<text class="b" x="42" y="724">invoice 发票</text>
+<line x1="30" y1="732" x2="220" y2="732" stroke="#534AB7"/>
+<text class="s" x="42" y="747">id PK</text>
+<text class="k" x="42" y="763">supplier_id + invoice_no UK</text>
+<text class="s" x="42" y="779">po_id</text>
+<text class="s" x="42" y="795">total_amount</text>
+<text class="s" x="42" y="811">match_status · match_note</text>
+
+<rect class="purple" x="250" y="706" width="190" height="114" rx="8"/>
+<text class="b" x="262" y="724">invoice_item 发票明细</text>
+<line x1="250" y1="732" x2="440" y2="732" stroke="#534AB7"/>
+<text class="s" x="262" y="747">id PK</text>
+<text class="s" x="262" y="763">invoice_id</text>
+<text class="s" x="262" y="779">po_item_id</text>
+<text class="s" x="262" y="795">quantity · unit_price</text>
+<text class="s" x="262" y="811">amount</text>
+
+<!-- ===== 关键约束 ===== -->
+<rect x="472" y="358" width="188" height="250" rx="8" fill="#ffffff" stroke="#888780" stroke-dasharray="5 4"/>
+<text class="b" x="484" y="380">关键约束（加粗的列）</text>
+<text class="k" x="484" y="404">uk_pr_id</text>
+<text class="s" x="484" y="420">一张申请只能生成一张订单</text>
+<text class="k" x="484" y="446">uk_supplier_invoice</text>
+<text class="s" x="484" y="462">同一张发票不能录两次</text>
+<text class="k" x="484" y="488">version</text>
+<text class="s" x="484" y="504">并发审批只有一个人成功</text>
+<text class="k" x="484" y="530">CHECK（po_item）</text>
+<text class="s" x="484" y="546">已收 ≤ 订购，已开票 ≤ 已收</text>
+<text class="k" x="484" y="572">快照列</text>
+<text class="s" x="484" y="588">物料以后改名改价不影响订单</text>
+
+<!-- ===== 关系 ===== -->
+<!-- PR → pr_item -->
+<line x1="220" y1="222" x2="248" y2="222" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="234" y="215" text-anchor="middle">1:N</text>
+<!-- PR → approval_record（从上面绕过 pr_item） -->
+<path d="M200 178 L200 166 L566 166 L566 176" fill="none" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="590" y="170" text-anchor="middle">1:N</text>
+<!-- PR → PO -->
+<line x1="125" y1="324" x2="125" y2="356" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="133" y="345">1:1</text>
+<!-- PO → po_item -->
+<line x1="220" y1="402" x2="248" y2="402" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="234" y="395" text-anchor="middle">1:N</text>
+<!-- PO → GR -->
+<line x1="125" y1="488" x2="125" y2="554" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="133" y="525">1:N 分批到货</text>
+<!-- PO → invoice（从左边绕过收货单） -->
+<path d="M30 470 L16 470 L16 750 L28 750" fill="none" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="34" y="697">1:N</text>
+<!-- GR → gr_item -->
+<line x1="220" y1="600" x2="248" y2="600" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="234" y="593" text-anchor="middle">1:N</text>
+<!-- po_item → gr_item -->
+<line x1="345" y1="520" x2="345" y2="554" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="353" y="541">1:N</text>
+<!-- invoice → invoice_item -->
+<line x1="220" y1="750" x2="248" y2="750" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="234" y="743" text-anchor="middle">1:N</text>
+<!-- po_item → invoice_item（从右边绕过收货明细） -->
+<path d="M440 500 L456 500 L456 770 L442 770" fill="none" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="r" x="462" y="700">1:N</text>
+
+<!-- 图例 -->
+<text class="s" x="30" y="852">PK 主键　UK 唯一索引（两列写在一起是联合唯一）　→ 引用另一张表的 id，不建物理外键</text>
+<text class="s" x="30" y="870">颜色：灰 主数据　绿 申请审批（P1-4）　橙 订单（P1-5）　蓝 收货　紫 发票（收货、发票都在 P1-5）</text>
+</svg>
