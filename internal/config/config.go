@@ -14,6 +14,13 @@ type Config struct {
 	Server ServerConfig `yaml:"server"`
 	Log    LogConfig    `yaml:"log"`
 	MySQL  MySQLConfig  `yaml:"mysql"`
+	Auth   AuthConfig   `yaml:"auth"`
+}
+
+type AuthConfig struct {
+	// Secret 是签 JWT 的密钥，只从环境变量 JWT_SECRET 读，yaml 里不写（`yaml:"-"` 表示解析时跳过这个字段）
+	Secret   string        `yaml:"-"`
+	TokenTTL time.Duration `yaml:"token_ttl"` // token 多久过期
 }
 
 type ServerConfig struct {
@@ -46,6 +53,7 @@ func defaults() Config {
 			ConnMaxLifetime: time.Hour,
 			SlowThreshold:   200 * time.Millisecond,
 		},
+		Auth: AuthConfig{TokenTTL: 2 * time.Hour},
 	}
 }
 
@@ -78,7 +86,15 @@ func overrideFromEnv(cfg *Config) {
 	if v := os.Getenv("LOG_LEVEL"); v != "" {
 		cfg.Log.Level = v
 	}
+	cfg.Auth.Secret = os.Getenv("JWT_SECRET")
+	// 本地开发没设 JWT_SECRET 时用固定的开发密钥，省得每次都设；release 模式不给默认值，validate 会报错
+	if cfg.Auth.Secret == "" && cfg.Server.Mode != "release" {
+		cfg.Auth.Secret = devJWTSecret
+	}
 }
+
+// devJWTSecret 只用于本地开发。谁拿到密钥谁就能伪造任何人的 token，所以线上必须用环境变量传一个随机的长串
+const devJWTSecret = "dev-only-secret-do-not-use-in-production"
 
 // validate 只检查"填错了程序一定跑不起来"的项，启动时就失败，比跑到一半才报错好查
 func (c *Config) validate() error {
@@ -88,6 +104,9 @@ func (c *Config) validate() error {
 	}
 	if c.MySQL.DSN == "" {
 		errs = append(errs, errors.New("mysql.dsn 为空"))
+	}
+	if c.Auth.Secret == "" {
+		errs = append(errs, errors.New("环境变量 JWT_SECRET 为空（release 模式必须设置）"))
 	}
 	if c.Log.Format != "text" && c.Log.Format != "json" {
 		errs = append(errs, fmt.Errorf("log.format 只能是 text 或 json，实际 %q", c.Log.Format))

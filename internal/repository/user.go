@@ -36,3 +36,22 @@ func (r *UserRepository) List(ctx context.Context) ([]model.User, error) {
 	err := r.db.WithContext(ctx).Order("id").Find(&users).Error
 	return users, err
 }
+
+// GetByUsername 登录时用，走唯一索引 uk_username。查不到返回 gorm.ErrRecordNotFound。
+func (r *UserRepository) GetByUsername(ctx context.Context, username string) (*model.User, error) {
+	var u model.User
+	err := r.db.WithContext(ctx).Where("username = ?", username).First(&u).Error
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+// GetByID 给 GET /me 用。
+func (r *UserRepository) GetByID(ctx context.Context, id uint64) (*model.User, error) {
+	var u model.User
+	if err := r.db.WithContext(ctx).First(&u, id).Error; err != nil {
+		return nil, err
+	}
+	return &u, nil
+}

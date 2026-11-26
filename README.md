@@ -20,7 +20,8 @@ Get-Content -Raw -Encoding UTF8 migrations\001_schema.sql | docker exec -i t5-my
 然后：
 
 ```powershell
-go run ./cmd/seed      # 写入本地开发账号，密码见 cmd/seed/main.go
+go run ./cmd/seed      # 写入本地开发账号、供应商、物料，密码见 internal/devdata
+go run ./cmd/demo      # 一条命令跑完整个采购故事（会清空单据表）
 go run ./cmd/server    # 监听 :8080
 curl.exe http://127.0.0.1:8080/healthz
 ```

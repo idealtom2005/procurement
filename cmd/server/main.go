@@ -6,11 +6,10 @@ import (
 	"log/slog"
 	"os"
 
+	"procurement/internal/app"
 	"procurement/internal/config"
 	"procurement/internal/db"
-	"procurement/internal/handler"
 	"procurement/internal/logger"
-	"procurement/internal/router"
 )
 
 func main() {
@@ -43,10 +42,8 @@ func run(cfgPath string) error {
 		return err
 	}
 
-	// 组装：从底层往上构造，每一层只依赖它下面那一层（和 T2-4 一样）
-	r := router.New(cfg.Server.Mode, router.Handlers{
-		Health: handler.NewHealthHandler(gdb),
-	})
+	// 组装各层的代码在 internal/app，cmd/demo 也用它
+	r := app.New(cfg, gdb)
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)
 	slog.Info("server starting", "addr", addr, "log_level", cfg.Log.Level)
