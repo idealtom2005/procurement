@@ -1,13 +1,14 @@
 package logger
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"os"
 )
 
 // New 按配置创建 slog.Logger：level 决定最低输出级别，format 决定输出成文本还是 JSON。
-// 模块 2 会在这里包一层自己的 Handler，让每条日志自动带上 request_id。
+// 外面包一层 ctxHandler：日志用 ...Context(ctx, ...) 打时，自动带上 ctx 里的 request_id。
 func New(level, format string) (*slog.Logger, error) {
 	var lv slog.Level
 	// UnmarshalText 把 "debug"、"INFO" 这样的字符串转成 slog.Level，大小写都行
@@ -24,5 +25,39 @@ func New(level, format string) (*slog.Logger, error) {
 	default:
 		h = slog.NewTextHandler(os.Stdout, opts)
 	}
-	return slog.New(h), nil
+	return slog.New(ctxHandler{h}), nil
+}
+
+// ctxKey 是放进 context 的键。用自己定义的类型，别的包就算也用字符串 "request_id" 当键也不会撞上。
+type ctxKey struct{}
+
+// WithRequestID 返回一个带上 request id 的新 ctx（ctx 不能改，只能派生新的）。
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, ctxKey{}, id)
+}
+
+// RequestID 从 ctx 里取 request id，没有就返回 ""。
+func RequestID(ctx context.Context) string {
+	id, _ := ctx.Value(ctxKey{}).(string)
+	return id
+}
+
+// ctxHandler 包住真正写日志的 Handler：每条日志写出去之前，从 ctx 里取 request_id 加上去。
+// 嵌入 slog.Handler，Enabled 等方法直接用里面那个的，只改写 Handle。
+type ctxHandler struct{ slog.Handler }
+
+func (h ctxHandler) Handle(ctx context.Context, r slog.Record) error {
+	if id := RequestID(ctx); id != "" {
+		r.AddAttrs(slog.String("request_id", id))
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// WithAttrs / WithGroup 会返回新的 Handler，要再包一层，不然 log.With(...) 以后就丢了 request_id。
+func (h ctxHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return ctxHandler{h.Handler.WithAttrs(attrs)}
+}
+
+func (h ctxHandler) WithGroup(name string) slog.Handler {
+	return ctxHandler{h.Handler.WithGroup(name)}
 }

@@ -34,7 +34,16 @@ var (
 
 	// 409：请求本身没错，但和单据当前状态冲突（比如审批一张已经批完的单）
 	ErrBadStatus = newErr(http.StatusConflict, 40900, "单据当前状态不允许这个操作")
+
+	// 500：不认识的错误和 panic。原因只写日志，前端只看到这句和 request_id
+	ErrInternal = newErr(http.StatusInternalServerError, 50000, "服务器内部错误")
 )
+
+// Body 是错误响应体 {code, msg, request_id}。handler 和中间件都用它，保证格式一致；
+// request_id 让前端报错时能把它带上，后端拿它搜日志。
+func Body(e *Error, requestID string) map[string]any {
+	return map[string]any{"code": e.Code, "msg": e.Msg, "request_id": requestID}
+}
 
 // BadRequest 返回一个带具体原因的 400，比如"数量必须大于 0"。
 func BadRequest(msg string) *Error { return newErr(http.StatusBadRequest, 40000, msg) }

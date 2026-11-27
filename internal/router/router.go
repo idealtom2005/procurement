@@ -23,7 +23,8 @@ func New(mode string, secret []byte, h Handlers) *gin.Engine {
 	r := gin.New()
 	// 不信任任何代理：c.ClientIP() 只看 TCP 连接的对端地址，不看客户端能随便伪造的 X-Forwarded-For。
 	_ = r.SetTrustedProxies(nil)
-	r.Use(gin.Logger(), gin.Recovery()) // 阶段四换成自己的：request id、结构化访问日志
+	// 顺序有讲究：RequestID 最先（后面每一站都要用编号）；AccessLog 包在 Recovery 外面（panic 变成 500 后也记得到）
+	r.Use(mw.RequestID(), mw.AccessLog(), mw.Recovery())
 
 	r.GET("/healthz", h.Health.Check)
 

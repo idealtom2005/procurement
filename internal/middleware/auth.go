@@ -8,6 +8,7 @@ import (
 
 	"procurement/internal/apperr"
 	"procurement/internal/auth"
+	"procurement/internal/logger"
 	"procurement/internal/model"
 )
 
@@ -48,5 +49,5 @@ func Require(perm string) gin.HandlerFunc {
 
 // abort 写错误响应并停止后面的中间件和 handler。和 handler.fail 的格式一致。
 func abort(c *gin.Context, e *apperr.Error) {
-	c.AbortWithStatusJSON(e.HTTP, gin.H{"code": e.Code, "msg": e.Msg})
+	c.AbortWithStatusJSON(e.HTTP, apperr.Body(e, logger.RequestID(c.Request.Context())))
 }
