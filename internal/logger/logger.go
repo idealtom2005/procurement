@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 )
 
 // New 按配置创建 slog.Logger：level 决定最低输出级别，format 决定输出成文本还是 JSON。
@@ -16,7 +17,7 @@ func New(level, format string) (*slog.Logger, error) {
 		return nil, fmt.Errorf("日志级别 %q 不认识: %w", level, err)
 	}
 
-	opts := &slog.HandlerOptions{Level: lv}
+	opts := &slog.HandlerOptions{Level: lv, ReplaceAttr: redact}
 
 	var h slog.Handler
 	switch format {
@@ -26,6 +27,27 @@ func New(level, format string) (*slog.Logger, error) {
 		h = slog.NewTextHandler(os.Stdout, opts)
 	}
 	return slog.New(ctxHandler{h}), nil
+}
+
+// redact 是日志脱敏的兜底（4-2）：每个字段写出去之前都经过它，按字段名打码。
+// 只认字段名，挡不住把手机号拼进 msg 字符串里的写法，所以规矩仍然是敏感信息不进日志。
+func redact(groups []string, a slog.Attr) slog.Attr {
+	key := strings.ToLower(a.Key)
+	switch {
+	case key == "password" || key == "password_hash" || key == "token" || key == "authorization":
+		return slog.String(a.Key, "***")
+	case strings.Contains(key, "phone"):
+		return slog.String(a.Key, maskPhone(a.Value.String()))
+	}
+	return a
+}
+
+// maskPhone 留前 3 位和后 4 位：13800001234 → 138****1234，够人认出是哪个号，又拿不到完整号码。
+func maskPhone(s string) string {
+	if len(s) < 7 {
+		return "***"
+	}
+	return s[:3] + "****" + s[len(s)-4:]
 }
 
 // ctxKey 是放进 context 的键。用自己定义的类型，别的包就算也用字符串 "request_id" 当键也不会撞上。

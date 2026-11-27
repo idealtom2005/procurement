@@ -22,6 +22,11 @@ type Caller struct {
 	Level int8 // 审批级别，只有审批人有
 }
 
+// Viewer 转成 repository 的数据权限参数。
+func (c Caller) Viewer() repository.Viewer {
+	return repository.Viewer{UID: c.ID, Role: c.Role, Level: c.Level}
+}
+
 type PRService struct {
 	db        *gorm.DB // 只用来开事务
 	prs       *repository.PRRepository
@@ -119,7 +124,7 @@ func (s *PRService) Submit(ctx context.Context, by Caller, prID uint64) error {
 			return err
 		}
 		if pr.RequesterID != by.ID {
-			return apperr.ErrNotOwner // 数据权限：要查出单子才知道是不是你的，所以在 service
+			return apperr.ErrNotFound // 数据权限：不是你的单，当作不存在（不返回 403，免得泄露这个 id 存在）
 		}
 		if pr.Status != model.PRDraft {
 			return apperr.ErrBadStatus
@@ -229,17 +234,15 @@ func (s *PRService) currentStep(ctx context.Context, prs *repository.PRRepositor
 	return pr, rec, nil
 }
 
-// Get 详情：单头 + 明细 + 审批记录。申请人只能看自己的（数据权限的最简版，4-x 再按 design.md 2.3 补全）。
+// Get 详情：单头 + 明细 + 审批记录。数据权限拼进查询条件（repository.VisibleTo）：
+// 看不到的单和不存在的单一样返回 404，不让人靠 403/404 的区别猜出哪些 id 存在。
 func (s *PRService) Get(ctx context.Context, by Caller, prID uint64) (*model.PurchaseRequest, error) {
-	pr, err := s.prs.GetDetail(ctx, prID)
+	pr, err := s.prs.GetDetailFor(ctx, prID, by.Viewer())
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apperr.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
-	}
-	if by.Role == model.RoleRequester && pr.RequesterID != by.ID {
-		return nil, apperr.ErrNotOwner
 	}
 	return pr, nil
 }

@@ -32,10 +32,52 @@ func (r *PRRepository) Get(ctx context.Context, id uint64) (*model.PurchaseReque
 	return &pr, nil
 }
 
-// GetDetail 查单头，再用两条 SQL 查明细和审批记录（Preload：WHERE pr_id IN (...)）。
+// Viewer 是"谁在看"：数据权限按它拼查询条件。
+type Viewer struct {
+	UID   uint64
+	Role  model.Role
+	Level int8
+}
+
+// VisibleTo 返回一段查询条件（GORM 叫 scope）：这个人能看到哪些申请（design.md 2.3）。
+// 用法：db.Scopes(VisibleTo(v)).First(...)。看不到的行根本查不出来，和"不存在"是同一个结果。
+// 以后做申请列表、AI 助手查数据，套上同一个 scope 就行，规则只写这一处。
+func VisibleTo(v Viewer) func(*gorm.DB) *gorm.DB {
+	return func(db *gorm.DB) *gorm.DB {
+		switch v.Role {
+		case model.RoleAdmin:
+			return db // 全部
+		case model.RoleRequester:
+			return db.Where("purchase_request.requester_id = ?", v.UID)
+		case model.RoleApprover:
+			// 流转到过我这个级别：有一条要求我这个级别、并且已经轮到过（不是"未轮到"或"已关闭"）的审批记录
+			return db.Where(`EXISTS (SELECT 1 FROM approval_record ar
+				WHERE ar.pr_id = purchase_request.id AND ar.required_level = ? AND ar.status IN ?)`,
+				v.Level, []model.ApprovalStatus{model.ApprovalPending, model.ApprovalPassed, model.ApprovalRejected})
+		case model.RoleBuyer:
+			return db.Where("purchase_request.status IN ?", []model.PRStatus{model.PRApproved, model.PROrdered})
+		default:
+			return db.Where("1 = 0") // 不认识的角色什么都看不到：默认拒绝，不是默认放行
+		}
+	}
+}
+
+// GetDetailFor 按数据权限查详情：看不到的单返回 gorm.ErrRecordNotFound，和不存在一样。
+func (r *PRRepository) GetDetailFor(ctx context.Context, id uint64, v Viewer) (*model.PurchaseRequest, error) {
+	return r.getDetail(ctx, id, VisibleTo(v))
+}
+
+// GetDetail 不加数据权限，给已经在 service 里判断过身份的写操作用（比如采购员下单）。
 func (r *PRRepository) GetDetail(ctx context.Context, id uint64) (*model.PurchaseRequest, error) {
+	return r.getDetail(ctx, id)
+}
+
+// getDetail 查单头，再用两条 SQL 查明细和审批记录（Preload：WHERE pr_id IN (...)）。
+// scopes ...：可变参数，可以不传，也可以传几个，函数里它就是一个切片。
+func (r *PRRepository) getDetail(ctx context.Context, id uint64, scopes ...func(*gorm.DB) *gorm.DB) (*model.PurchaseRequest, error) {
 	var pr model.PurchaseRequest
 	err := r.db.WithContext(ctx).
+		Scopes(scopes...).
 		Preload("Items").
 		Preload("Approvals", func(db *gorm.DB) *gorm.DB { return db.Order("step_no") }).
 		First(&pr, id).Error

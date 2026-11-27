@@ -17,8 +17,8 @@ import (
 // DevPassword 所有开发账号的密码，只用于本地。
 const DevPassword = "dev123456"
 
-// Users：七个启用的账号覆盖四个角色和三个审批级别；1 级审批人故意有两个（李四、周八），4-3 测并发审批要用。
-// 孙九是停用账号，测"停用的用户不能登录"。
+// Users：八个启用的账号覆盖四个角色和三个审批级别；1 级审批人故意有两个（李四、周八），4-3 测并发审批要用。
+// 郑十是第二个申请人，4-2 测"张三能不能看别人的申请"要用。孙九是停用账号，测"停用的用户不能登录"。
 func Users() []model.User {
 	return []model.User{
 		{Username: "admin", RealName: "管理员", Role: model.RoleAdmin},
@@ -29,6 +29,7 @@ func Users() []model.User {
 		{Username: "zhaoliu", RealName: "赵六", Role: model.RoleApprover, ApprovalLevel: 3},
 		{Username: "chenqi", RealName: "陈七", Role: model.RoleBuyer},
 		{Username: "sunjiu", RealName: "孙九", Role: model.RoleRequester, Status: model.UserDisabled},
+		{Username: "zhengshi", RealName: "郑十", Role: model.RoleRequester},
 	}
 }
 

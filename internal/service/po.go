@@ -113,7 +113,7 @@ func (s *POService) GetPO(ctx context.Context, by Caller, id uint64) (*model.Pur
 			return nil, err
 		}
 		if pr.RequesterID != by.ID {
-			return nil, apperr.ErrNotOwner
+			return nil, apperr.ErrNotFound // 不是你申请的订单，当作不存在
 		}
 	}
 	return po, nil
@@ -144,7 +144,7 @@ func (s *POService) Receive(ctx context.Context, by Caller, poID uint64, lines [
 			return err
 		}
 		if pr.RequesterID != by.ID {
-			return apperr.ErrNotOwner // 只能确认自己申请的订单；采购员连 receipt:confirm 权限点都没有
+			return apperr.ErrNotFound // 只能确认自己申请的订单，别人的当作不存在；采购员连 receipt:confirm 权限点都没有
 		}
 		if po.Status != model.POWaiting && po.Status != model.POPartial {
 			return apperr.ErrBadStatus

@@ -27,7 +27,7 @@ func Open(cfg config.MySQLConfig, log *slog.Logger) (*gorm.DB, error) {
 
 	level := logger.Warn // 只打慢查询和出错的 SQL
 	if cfg.SQLLog {
-		level = logger.Info // 每条 SQL 都打（会带上参数值，线上要关）
+		level = logger.Info // 每条 SQL 都打，线上要关
 	}
 
 	gdb, err := gorm.Open(mysql.Open(cfg.DSN), &gorm.Config{
@@ -38,6 +38,9 @@ func Open(cfg config.MySQLConfig, log *slog.Logger) (*gorm.DB, error) {
 			SlowThreshold:             cfg.SlowThreshold,
 			LogLevel:                  level,
 			IgnoreRecordNotFoundError: true, // 查不到是正常业务情况，不当成错误打
+			// 日志里只打 VALUES (?,?,?)，不把参数值填回去（4-2）：参数里有手机号、密码哈希。
+			// 出错和慢查询不管什么级别都会打，所以这一条线上也必须开。排查靠 request_id 找到同一请求的访问日志
+			ParameterizedQueries: true,
 		}),
 	})
 	if err != nil {

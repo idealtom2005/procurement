@@ -1,6 +1,6 @@
 // Package apperr 是业务错误和错误码表。
 //
-// service 发现业务上不允许（密码错、不是你的单、状态不对）就返回这里的错误；
+// service 发现业务上不允许（密码错、没轮到你的级别、状态不对）就返回这里的错误；
 // handler 用 errors.As 认出它，按里面的 HTTP 状态码和 code 回给前端。
 // 其他错误（数据库断了、SQL 写错）一律当 500，不把内部细节返回给前端。
 package apperr
@@ -27,9 +27,9 @@ var (
 
 	ErrForbidden    = newErr(http.StatusForbidden, 40300, "没有权限")
 	ErrUserDisabled = newErr(http.StatusForbidden, 40301, "账号已停用")
-	ErrNotOwner     = newErr(http.StatusForbidden, 40302, "不是你的单据")
 	ErrWrongLevel   = newErr(http.StatusForbidden, 40303, "还没轮到你的审批级别")
 
+	// 不存在和"不是你的、你看不到"都返回它（4-2）：403 会告诉对方这个 id 存在，可以拿来遍历
 	ErrNotFound = newErr(http.StatusNotFound, 40400, "单据不存在")
 
 	// 409：请求本身没错，但和单据当前状态冲突（比如审批一张已经批完的单）

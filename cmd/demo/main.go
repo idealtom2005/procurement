@@ -80,7 +80,7 @@ func run() error {
 	var m1, m2 uint64
 	gdb.Raw("SELECT id FROM material WHERE code = 'M001'").Scan(&m1)
 	gdb.Raw("SELECT id FROM material WHERE code = 'M002'").Scan(&m2)
-	fmt.Println("   8 个账号；华信电子（已准入）、明达办公（待审核）；27 寸显示器 1500、机械键盘 200")
+	fmt.Println("   9 个账号；华信电子（已准入）、明达办公（待审核）；27 寸显示器 1500、机械键盘 200")
 
 	// httptest.NewServer 在本机随机端口起一个真的 HTTP 服务，演示结束时关掉
 	srv := httptest.NewServer(app.New(cfg, gdb))
