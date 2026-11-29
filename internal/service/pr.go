@@ -130,6 +130,14 @@ func (s *PRService) Submit(ctx context.Context, by Caller, prID uint64) error {
 			return apperr.ErrBadStatus
 		}
 
+		// 先改单头（带 version 条件），抢到了再插审批步骤；没抢到说明同时有另一个提交，直接放弃
+		if err := updateVersioned(ctx, prs, pr, map[string]any{
+			"status":       model.PRApproving,
+			"current_step": 1,
+			"submitted_at": time.Now(),
+		}); err != nil {
+			return err
+		}
 		levels := levelsFor(pr.TotalAmount)
 		recs := make([]model.ApprovalRecord, len(levels))
 		for i, lv := range levels {
@@ -139,22 +147,14 @@ func (s *PRService) Submit(ctx context.Context, by Caller, prID uint64) error {
 			}
 			recs[i] = model.ApprovalRecord{PRID: pr.ID, StepNo: int8(i + 1), RequiredLevel: lv, Status: st}
 		}
-		if err := prs.CreateApprovals(ctx, recs); err != nil {
-			return err
-		}
-		return prs.Update(ctx, pr.ID, map[string]any{
-			"status":       model.PRApproving,
-			"current_step": 1,
-			"submitted_at": time.Now(),
-			"version":      gorm.Expr("version + 1"),
-		})
+		return prs.CreateApprovals(ctx, recs)
 	})
 }
 
-// Approve 审批通过：检查轮到谁 → 这一步记为通过 → 最后一步就把申请改成已批准，否则轮到下一步。
+// Approve 审批通过：检查轮到谁 → 改单头（乐观锁）→ 这一步记为通过 → 轮到下一步或整张批准。
 //
-// 4-3 要解决的问题就在这里：李四和周八（都是 1 级）同时点通过，两个请求都读到"第 1 步待审批"，
-// 都会往下走，第 2 步被推进两次。骨架故意不防，4-3 加乐观锁（version）。
+// 李四和周八（都是 1 级）同时点通过：两个请求都读到 version=1、第 1 步待审批，检查都能过；
+// 但改单头时带了 "AND version = 1"，只有先执行的那个改到 1 行，后一个改到 0 行 → 回滚，返回 409。
 func (s *PRService) Approve(ctx context.Context, by Caller, prID uint64, comment string) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		prs := s.prs.WithTx(tx)
@@ -162,28 +162,31 @@ func (s *PRService) Approve(ctx context.Context, by Caller, prID uint64, comment
 		if err != nil {
 			return err
 		}
-		now := time.Now()
-		if err := prs.UpdateApproval(ctx, rec.ID, map[string]any{
-			"status": model.ApprovalPassed, "approver_id": by.ID, "comment": comment, "acted_at": now,
-		}); err != nil {
-			return err
-		}
-
 		total, err := prs.CountApprovals(ctx, pr.ID)
 		if err != nil {
 			return err
 		}
-		cols := map[string]any{"version": gorm.Expr("version + 1")}
-		if int64(pr.CurrentStep) == total {
+		cols := map[string]any{}
+		last := int64(pr.CurrentStep) == total
+		if last {
 			cols["status"] = model.PRApproved // 最后一步通过：整张申请批准
 		} else {
-			next := pr.CurrentStep + 1
-			if err := prs.SetApprovalStatus(ctx, pr.ID, next, model.ApprovalPending); err != nil {
-				return err
-			}
-			cols["current_step"] = next
+			cols["current_step"] = pr.CurrentStep + 1
 		}
-		return prs.Update(ctx, pr.ID, cols)
+		// 先抢单头：抢到了，这张单在本事务提交前别人都改不了（行锁），后面的写才安全
+		if err := updateVersioned(ctx, prs, pr, cols); err != nil {
+			return err
+		}
+
+		if err := prs.UpdateApproval(ctx, rec.ID, map[string]any{
+			"status": model.ApprovalPassed, "approver_id": by.ID, "comment": comment, "acted_at": time.Now(),
+		}); err != nil {
+			return err
+		}
+		if last {
+			return nil
+		}
+		return prs.SetApprovalStatus(ctx, pr.ID, pr.CurrentStep+1, model.ApprovalPending)
 	})
 }
 
@@ -198,18 +201,29 @@ func (s *PRService) Reject(ctx context.Context, by Caller, prID uint64, comment 
 		if err != nil {
 			return err
 		}
+		// 和审批一样先抢单头：李四点通过、周八点驳回同时发生时，只有一个能成功
+		if err := updateVersioned(ctx, prs, pr, map[string]any{"status": model.PRRejected}); err != nil {
+			return err
+		}
 		if err := prs.UpdateApproval(ctx, rec.ID, map[string]any{
 			"status": model.ApprovalRejected, "approver_id": by.ID, "comment": comment, "acted_at": time.Now(),
 		}); err != nil {
 			return err
 		}
-		if err := prs.CloseLaterApprovals(ctx, pr.ID, pr.CurrentStep); err != nil {
-			return err
-		}
-		return prs.Update(ctx, pr.ID, map[string]any{
-			"status": model.PRRejected, "version": gorm.Expr("version + 1"),
-		})
+		return prs.CloseLaterApprovals(ctx, pr.ID, pr.CurrentStep)
 	})
+}
+
+// updateVersioned 带乐观锁改单头：改到 0 行说明读完以后被别人改过，返回 409，事务回滚。
+func updateVersioned(ctx context.Context, prs *repository.PRRepository, pr *model.PurchaseRequest, cols map[string]any) error {
+	n, err := prs.UpdateVersioned(ctx, pr.ID, pr.Version, cols)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return apperr.ErrConcurrent
+	}
+	return nil
 }
 
 // currentStep 审批和驳回共用的检查：单子在审批中、当前这一步待审批、我的级别等于这一步要求的级别。

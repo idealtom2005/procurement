@@ -92,6 +92,16 @@ func (r *PRRepository) Update(ctx context.Context, id uint64, cols map[string]an
 	return r.db.WithContext(ctx).Model(&model.PurchaseRequest{}).Where("id = ?", id).Updates(cols).Error
 }
 
+// UpdateVersioned 乐观锁：只有 version 还是读出来时的值才改，同时 version + 1。
+// 返回改到的行数：0 说明这期间别人已经改过这张单（version 变了），调用方要放弃。
+// 两个事务同时执行这条 UPDATE 时，后来的会等前一个提交（行锁），再拿最新的 version 比较。
+func (r *PRRepository) UpdateVersioned(ctx context.Context, id uint64, version uint32, cols map[string]any) (int64, error) {
+	cols["version"] = gorm.Expr("version + 1")
+	res := r.db.WithContext(ctx).Model(&model.PurchaseRequest{}).
+		Where("id = ? AND version = ?", id, version).Updates(cols)
+	return res.RowsAffected, res.Error
+}
+
 // CreateApprovals 一次插入全部审批步骤。
 func (r *PRRepository) CreateApprovals(ctx context.Context, recs []model.ApprovalRecord) error {
 	return r.db.WithContext(ctx).Create(&recs).Error

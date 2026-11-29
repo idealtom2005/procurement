@@ -34,6 +34,8 @@ var (
 
 	// 409：请求本身没错，但和单据当前状态冲突（比如审批一张已经批完的单）
 	ErrBadStatus = newErr(http.StatusConflict, 40900, "单据当前状态不允许这个操作")
+	// 乐观锁没抢到（4-3）：读的时候还能操作，写的时候发现 version 变了，被别人先处理了
+	ErrConcurrent = newErr(http.StatusConflict, 40901, "单据刚被别人处理过，请刷新后重试")
 
 	// 500：不认识的错误和 panic。原因只写日志，前端只看到这句和 request_id
 	ErrInternal = newErr(http.StatusInternalServerError, 50000, "服务器内部错误")
