@@ -141,6 +141,21 @@ func (r *PRRepository) CloseLaterApprovals(ctx context.Context, prID uint64, aft
 		Where("pr_id = ? AND step_no > ?", prID, afterStep).Update("status", model.ApprovalClosed).Error
 }
 
+// List 申请列表（申请人看到的就是"我的申请"）：数据权限拼进条件，按创建时间倒序分页。
+// 返回这一页的单头和符合条件的总数。Count 和 Find 各建一次查询，不复用同一个 *gorm.DB（Count 会改它的状态）。
+func (r *PRRepository) List(ctx context.Context, v Viewer, page, size int) ([]model.PurchaseRequest, int64, error) {
+	var total int64
+	if err := r.db.WithContext(ctx).Model(&model.PurchaseRequest{}).Scopes(VisibleTo(v)).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []model.PurchaseRequest
+	err := r.db.WithContext(ctx).Scopes(VisibleTo(v)).
+		Order("purchase_request.created_at DESC, purchase_request.id DESC").
+		Limit(size).Offset((page - 1) * size).
+		Find(&list).Error
+	return list, total, err
+}
+
 // ListTodo 待我审批：轮到我这个级别、还没人审的申请。走 approval_record 的 idx_level_status。
 func (r *PRRepository) ListTodo(ctx context.Context, level int8) ([]model.PurchaseRequest, error) {
 	var list []model.PurchaseRequest

@@ -99,6 +99,24 @@ func (h *PRHandler) Reject(c *gin.Context) {
 	h.actionWithComment(c, h.svc.Reject)
 }
 
+// List GET /purchase-requests?page=1&size=20
+func (h *PRHandler) List(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1")) // 解析失败得到 0，下面兜底
+	size, _ := strconv.Atoi(c.DefaultQuery("size", "20"))
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 || size > 100 {
+		size = 20 // 一页最多 100 条，防止一次拉几万行
+	}
+	list, total, err := h.svc.List(c.Request.Context(), caller(c), page, size)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	ok(c, gin.H{"list": list, "total": total, "page": page, "size": size})
+}
+
 // Todo GET /approvals/todo
 func (h *PRHandler) Todo(c *gin.Context) {
 	list, err := h.svc.Todo(c.Request.Context(), caller(c))

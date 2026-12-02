@@ -204,3 +204,56 @@ func TestConcurrentApprove(t *testing.T) {
 		}
 	}
 }
+
+// TestListMine 4-5 的申请列表：申请人只看到自己的单、最新的在第一个、一页最多 100 条。
+func TestListMine(t *testing.T) {
+	e := setup(t)
+	id := e.submittedPR(t) // 张三刚提交的单，应该排在"我的申请"第一个
+
+	var zs uint64
+	e.gdb.Raw("SELECT id FROM user WHERE username = 'zhangsan'").Scan(&zs)
+
+	type listResp struct {
+		Data struct {
+			List []struct {
+				ID          uint64 `json:"id"`
+				RequesterID uint64 `json:"requester_id"`
+			} `json:"list"`
+			Total int64 `json:"total"`
+			Size  int   `json:"size"`
+		} `json:"data"`
+	}
+	list := func(who, query string) listResp {
+		t.Helper()
+		st, code, body := e.do(who, "GET", "/purchase-requests"+query, nil)
+		var r listResp
+		if st != 200 || code != 0 || json.Unmarshal(body, &r) != nil {
+			t.Fatalf("%s 查列表失败：%d %s", who, st, body)
+		}
+		return r
+	}
+
+	r := list("zhangsan", "?page=1&size=5")
+	if len(r.Data.List) == 0 || len(r.Data.List) > 5 {
+		t.Fatalf("一页应该 1~5 条，得到 %d 条", len(r.Data.List))
+	}
+	if r.Data.List[0].ID != id {
+		t.Errorf("最新的单应该排第一个：想要 %d，得到 %d", id, r.Data.List[0].ID)
+	}
+	for _, x := range r.Data.List {
+		if x.RequesterID != zs {
+			t.Errorf("张三的列表里出现了别人的单 %d（申请人 %d）", x.ID, x.RequesterID)
+		}
+	}
+
+	if got := list("zhangsan", "?size=100000").Data.Size; got != 20 {
+		t.Errorf("size 超过 100 应该改回 20，得到 %d", got)
+	}
+
+	// 王五（2 级）：这张单还停在第 1 步，没轮到过他，列表里不该有
+	for _, x := range list("wangwu", "?size=100").Data.List {
+		if x.ID == id {
+			t.Errorf("王五不该看到还没轮到他的单 %d", id)
+		}
+	}
+}

@@ -37,6 +37,7 @@ func New(mode string, secret []byte, h Handlers) *gin.Engine {
 
 	// 采购申请和审批：路由上写权限点，不写角色
 	authed.POST("/purchase-requests", mw.Require(auth.PermPRCreate), h.PR.Create)
+	authed.GET("/purchase-requests", mw.Require(auth.PermPRRead), h.PR.List)
 	authed.GET("/purchase-requests/:id", mw.Require(auth.PermPRRead), h.PR.Get)
 	authed.POST("/purchase-requests/:id/submit", mw.Require(auth.PermPRCreate), h.PR.Submit)
 	authed.POST("/purchase-requests/:id/approve", mw.Require(auth.PermPRApprove), h.PR.Approve)

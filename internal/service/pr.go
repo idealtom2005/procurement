@@ -261,6 +261,11 @@ func (s *PRService) Get(ctx context.Context, by Caller, prID uint64) (*model.Pur
 	return pr, nil
 }
 
+// List 申请列表：每个角色看到的范围由 VisibleTo 决定（申请人 = 我的申请）。
+func (s *PRService) List(ctx context.Context, by Caller, page, size int) ([]model.PurchaseRequest, int64, error) {
+	return s.prs.List(ctx, by.Viewer(), page, size)
+}
+
 // Todo 待我审批。
 func (s *PRService) Todo(ctx context.Context, by Caller) ([]model.PurchaseRequest, error) {
 	return s.prs.ListTodo(ctx, by.Level)
