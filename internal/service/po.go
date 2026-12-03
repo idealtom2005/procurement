@@ -157,15 +157,19 @@ func (s *POService) Receive(ctx context.Context, by Caller, poID uint64, lines [
 			if !found || l.Quantity == 0 {
 				return apperr.BadRequest(fmt.Sprintf("订单行 %d 不存在或数量为 0", l.POItemID))
 			}
-			// 骨架：先读再判断。两次收货同时提交会都通过这个判断（4-7 改成条件更新）
+			// 先读再判断：只用来给出"还剩几台"的提示。两次收货同时提交时两个都会通过这里，真正挡住的是下面的条件更新
 			if it.ReceivedQty+l.Quantity > it.Quantity {
 				return apperr.Conflict(fmt.Sprintf("%s 收货数量超过未收数量 %d", it.MaterialName, it.Quantity-it.ReceivedQty))
 			}
-			it.ReceivedQty += l.Quantity // 改的是 map 里指针指向的那一行，下面判断"收齐没有"要用
-			gr.Items = append(gr.Items, model.GRItem{POItemID: l.POItemID, Quantity: l.Quantity})
-			if err := pos.AddReceived(ctx, l.POItemID, l.Quantity); err != nil {
+			ok, err := pos.AddReceived(ctx, l.POItemID, l.Quantity)
+			if err != nil {
 				return err
 			}
+			if !ok { // 改到 0 行：刚有另一次收货先提交了，加上这次就超了。返回错误，整个事务回滚
+				return apperr.Conflict(fmt.Sprintf("%s 刚有别的收货提交，这次收 %d 会超过订单数量，请刷新后重试", it.MaterialName, l.Quantity))
+			}
+			it.ReceivedQty += l.Quantity // 改的是 map 里指针指向的那一行，下面判断"收齐没有"要用
+			gr.Items = append(gr.Items, model.GRItem{POItemID: l.POItemID, Quantity: l.Quantity})
 		}
 		if err := pos.CreateGR(ctx, gr); err != nil {
 			return err

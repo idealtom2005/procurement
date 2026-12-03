@@ -37,10 +37,13 @@ func (r *PORepository) UpdatePOStatus(ctx context.Context, id uint64, st model.P
 }
 
 // AddReceived 已收数量加上本次收的。用 gorm.Expr 让 MySQL 自己算 received_qty + ?，不是 Go 里算好再写回。
-// 4-7 会在 WHERE 里再加 received_qty + ? <= quantity，防两次收货同时提交加起来超量。
-func (r *PORepository) AddReceived(ctx context.Context, poItemID uint64, qty uint32) error {
-	return r.db.WithContext(ctx).Model(&model.POItem{}).Where("id = ?", poItemID).
-		Update("received_qty", gorm.Expr("received_qty + ?", qty)).Error
+// 条件更新：WHERE 里带上 received_qty + ? <= quantity，"还能不能收"和"加上去"在同一条 UPDATE 里由 MySQL 判断。
+// 两次收货同时提交时，后到的那条等前一个提交后按最新的 received_qty 判断，超了就改到 0 行，返回 false。
+func (r *PORepository) AddReceived(ctx context.Context, poItemID uint64, qty uint32) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&model.POItem{}).
+		Where("id = ? AND received_qty + ? <= quantity", poItemID, qty).
+		Update("received_qty", gorm.Expr("received_qty + ?", qty))
+	return res.RowsAffected == 1, res.Error
 }
 
 // AddInvoiced 匹配通过后，已开票数量加上发票数量。

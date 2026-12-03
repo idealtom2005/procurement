@@ -36,6 +36,8 @@ var (
 	ErrBadStatus = newErr(http.StatusConflict, 40900, "单据当前状态不允许这个操作")
 	// 乐观锁没抢到（4-3）：读的时候还能操作，写的时候发现 version 变了，被别人先处理了
 	ErrConcurrent = newErr(http.StatusConflict, 40901, "单据刚被别人处理过，请刷新后重试")
+	// 同一个 Idempotency-Key 的请求还在处理中（连点、网络重试），见 middleware.Idempotent
+	ErrInProgress = newErr(http.StatusConflict, 40902, "同一个操作正在处理，请不要重复提交")
 
 	// 500：不认识的错误和 panic。原因只写日志，前端只看到这句和 request_id
 	ErrInternal = newErr(http.StatusInternalServerError, 50000, "服务器内部错误")

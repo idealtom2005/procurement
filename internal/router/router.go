@@ -18,7 +18,8 @@ type Handlers struct {
 }
 
 // New 是全部路由的唯一登记处：看这一个文件就知道有哪些接口、每个接口经过哪些中间件。
-func New(mode string, secret []byte, h Handlers) *gin.Engine {
+// idem 是幂等中间件（middleware.Idempotent），挂在"做两遍会出事"的写接口上。
+func New(mode string, secret []byte, idem gin.HandlerFunc, h Handlers) *gin.Engine {
 	gin.SetMode(mode)
 
 	r := gin.New()
@@ -46,9 +47,9 @@ func New(mode string, secret []byte, h Handlers) *gin.Engine {
 	authed.GET("/approvals/todo", mw.Require(auth.PermPRApprove), h.PR.Todo)
 
 	// 订单、收货、发票
-	authed.POST("/purchase-orders", mw.Require(auth.PermPOWrite), h.PO.Create)
+	authed.POST("/purchase-orders", mw.Require(auth.PermPOWrite), idem, h.PO.Create)
 	authed.GET("/purchase-orders/:id", mw.Require(auth.PermPORead), h.PO.Get)
-	authed.POST("/purchase-orders/:id/receipts", mw.Require(auth.PermReceiptConfirm), h.PO.Receive)
+	authed.POST("/purchase-orders/:id/receipts", mw.Require(auth.PermReceiptConfirm), idem, h.PO.Receive) // 幂等放在权限之后：没权限的请求不占幂等键
 	authed.POST("/invoices", mw.Require(auth.PermPOWrite), h.PO.CreateInvoice)
 
 	// 供应商（主数据）：查详情、修改

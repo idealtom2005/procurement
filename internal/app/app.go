@@ -10,6 +10,7 @@ import (
 
 	"procurement/internal/config"
 	"procurement/internal/handler"
+	"procurement/internal/middleware"
 	"procurement/internal/repository"
 	"procurement/internal/router"
 	"procurement/internal/service"
@@ -41,7 +42,10 @@ func New(cfg *config.Config, gdb *gorm.DB) *gin.Engine {
 	})
 	supplierSvc := service.NewSupplierService(supplierRepo, rdb, cfg.Redis.TTL, cfg.Redis.NullTTL)
 
-	return router.New(cfg.Server.Mode, secret, router.Handlers{
+	// 幂等键留 24 小时：覆盖连点、网络重试、用户隔天刷新页面再点
+	idem := middleware.Idempotent(rdb, 24*time.Hour)
+
+	return router.New(cfg.Server.Mode, secret, idem, router.Handlers{
 		Health:   handler.NewHealthHandler(gdb),
 		Auth:     handler.NewAuthHandler(authSvc),
 		PR:       handler.NewPRHandler(prSvc),
