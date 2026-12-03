@@ -14,7 +14,14 @@ type Config struct {
 	Server ServerConfig `yaml:"server"`
 	Log    LogConfig    `yaml:"log"`
 	MySQL  MySQLConfig  `yaml:"mysql"`
+	Redis  RedisConfig  `yaml:"redis"`
 	Auth   AuthConfig   `yaml:"auth"`
+}
+
+type RedisConfig struct {
+	Addr    string        `yaml:"addr"`
+	TTL     time.Duration `yaml:"ttl"`      // 主数据缓存多久过期
+	NullTTL time.Duration `yaml:"null_ttl"` // "不存在"这个结果缓存多久（防穿透），比 TTL 短
 }
 
 type AuthConfig struct {
@@ -53,7 +60,8 @@ func defaults() Config {
 			ConnMaxLifetime: time.Hour,
 			SlowThreshold:   200 * time.Millisecond,
 		},
-		Auth: AuthConfig{TokenTTL: 2 * time.Hour},
+		Redis: RedisConfig{Addr: "127.0.0.1:6380", TTL: 10 * time.Minute, NullTTL: time.Minute},
+		Auth:  AuthConfig{TokenTTL: 2 * time.Hour},
 	}
 }
 
@@ -82,6 +90,9 @@ func Load(path string) (*Config, error) {
 func overrideFromEnv(cfg *Config) {
 	if v := os.Getenv("MYSQL_DSN"); v != "" {
 		cfg.MySQL.DSN = v
+	}
+	if v := os.Getenv("REDIS_ADDR"); v != "" {
+		cfg.Redis.Addr = v
 	}
 	if v := os.Getenv("LOG_LEVEL"); v != "" {
 		cfg.Log.Level = v

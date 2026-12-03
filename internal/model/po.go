@@ -6,12 +6,14 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Supplier 对应表 supplier。骨架只读：下单时检查是不是启用状态。
+// Supplier 对应表 supplier。下单时检查是不是启用状态；4-6 加了查详情、修改。
 type Supplier struct {
-	ID     uint64 `json:"id"`
-	Code   string `json:"code"`
-	Name   string `json:"name"`
-	Status int8   `json:"status"` // 1 待审核 2 启用 3 驳回 4 停用
+	ID           uint64 `json:"id"`
+	Code         string `json:"code"`
+	Name         string `json:"name"`
+	ContactName  string `json:"contact_name"`
+	ContactPhone string `json:"contact_phone"`
+	Status       int8   `json:"status"` // 1 待审核 2 启用 3 驳回 4 停用
 }
 
 func (Supplier) TableName() string { return "supplier" }

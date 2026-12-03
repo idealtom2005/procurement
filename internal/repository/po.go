@@ -59,7 +59,7 @@ func (r *PORepository) CreateInvoice(ctx context.Context, inv *model.Invoice) er
 	return r.db.WithContext(ctx).Create(inv).Error
 }
 
-// SupplierRepository：骨架只需要按 id 查。
+// SupplierRepository：按 id 查、改基本信息。
 type SupplierRepository struct {
 	db *gorm.DB
 }
@@ -72,4 +72,11 @@ func (r *SupplierRepository) Get(ctx context.Context, id uint64) (*model.Supplie
 		return nil, err
 	}
 	return &s, nil
+}
+
+// Update 改名称和联系人。返回改到的行数：0 行说明没有这家供应商。
+func (r *SupplierRepository) Update(ctx context.Context, id uint64, name, contactName, contactPhone string) (int64, error) {
+	res := r.db.WithContext(ctx).Model(&model.Supplier{}).Where("id = ?", id).
+		Updates(map[string]any{"name": name, "contact_name": contactName, "contact_phone": contactPhone})
+	return res.RowsAffected, res.Error
 }

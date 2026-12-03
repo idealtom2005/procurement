@@ -50,5 +50,8 @@ func Body(e *Error, requestID string) map[string]any {
 // BadRequest 返回一个带具体原因的 400，比如"数量必须大于 0"。
 func BadRequest(msg string) *Error { return newErr(http.StatusBadRequest, 40000, msg) }
 
+// NotFound 返回一个带具体说明的 404，比如"供应商不存在"。
+func NotFound(msg string) *Error { return newErr(http.StatusNotFound, 40400, msg) }
+
 // Conflict 返回一个带具体原因的 409，比如"收货数量超过未收数量"。
 func Conflict(msg string) *Error { return newErr(http.StatusConflict, 40900, msg) }

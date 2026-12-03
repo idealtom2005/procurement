@@ -19,5 +19,11 @@ mysql:
   slow_threshold: 200ms    # 超过这个时间的 SQL 按慢查询打 WARN
   sql_log: true            # true：每条 SQL 都打 INFO 日志；线上关掉
 
+redis:
+  # compose 的 Redis：宿主机 6380 → 容器 6379，无密码
+  addr: "127.0.0.1:6380"
+  ttl: 10m                 # 供应商、物料缓存多久过期
+  null_ttl: 1m             # 查不到的 id 也缓存一个空值，防缓存穿透；设短一些，新建以后很快能查到
+
 auth:
   token_ttl: 2h            # JWT 过期时间。设短一些：token 发出去以后收不回来，停用账号要等它过期

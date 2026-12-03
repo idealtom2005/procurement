@@ -14,15 +14,17 @@ const (
 	PermPORead         = "po:read"
 	PermPOWrite        = "po:write"
 	PermReceiptConfirm = "receipt:confirm"
+	PermSupplierRead   = "supplier:read"
+	PermSupplierWrite  = "supplier:create" // design.md 2.2：引入、修改供应商
 )
 
 // rolePerms 是"角色 → 权限点"的唯一一张表，调权限只改这里。
 // 骨架只放用到的权限点；供应商、物料、用户管理的权限点到阶段四做那些接口时再加。
 var rolePerms = map[model.Role][]string{
-	model.RoleRequester: {PermPRRead, PermPRCreate, PermPORead, PermReceiptConfirm},
-	model.RoleApprover:  {PermPRRead, PermPRApprove},
-	model.RoleBuyer:     {PermPRRead, PermPORead, PermPOWrite},
-	model.RoleAdmin:     {PermPRRead, PermPORead}, // 管理员只读，不能审批、不能下单（职责分离）
+	model.RoleRequester: {PermPRRead, PermPRCreate, PermPORead, PermReceiptConfirm, PermSupplierRead},
+	model.RoleApprover:  {PermPRRead, PermPRApprove, PermSupplierRead},
+	model.RoleBuyer:     {PermPRRead, PermPORead, PermPOWrite, PermSupplierRead, PermSupplierWrite},
+	model.RoleAdmin:     {PermPRRead, PermPORead, PermSupplierRead}, // 管理员只读，不能审批、不能下单（职责分离）
 }
 
 // Has 判断某个角色有没有某个权限点。

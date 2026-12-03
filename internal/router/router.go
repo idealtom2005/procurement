@@ -10,10 +10,11 @@ import (
 
 // Handlers 收集所有 handler，main 组装好以后一次传进来。
 type Handlers struct {
-	Health *handler.HealthHandler
-	Auth   *handler.AuthHandler
-	PR     *handler.PRHandler
-	PO     *handler.POHandler
+	Health   *handler.HealthHandler
+	Auth     *handler.AuthHandler
+	PR       *handler.PRHandler
+	PO       *handler.POHandler
+	Supplier *handler.SupplierHandler
 }
 
 // New 是全部路由的唯一登记处：看这一个文件就知道有哪些接口、每个接口经过哪些中间件。
@@ -49,6 +50,10 @@ func New(mode string, secret []byte, h Handlers) *gin.Engine {
 	authed.GET("/purchase-orders/:id", mw.Require(auth.PermPORead), h.PO.Get)
 	authed.POST("/purchase-orders/:id/receipts", mw.Require(auth.PermReceiptConfirm), h.PO.Receive)
 	authed.POST("/invoices", mw.Require(auth.PermPOWrite), h.PO.CreateInvoice)
+
+	// 供应商（主数据）：查详情、修改
+	authed.GET("/suppliers/:id", mw.Require(auth.PermSupplierRead), h.Supplier.Get)
+	authed.PUT("/suppliers/:id", mw.Require(auth.PermSupplierWrite), h.Supplier.Update)
 
 	return r
 }
