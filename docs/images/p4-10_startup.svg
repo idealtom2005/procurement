@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420" font-family="'Microsoft YaHei','PingFang SC','Segoe UI',Arial,sans-serif">
+<style>
+.t{font-size:15px;fill:#2C2C2A}.s{font-size:13px;fill:#5F5E5A}.b{font-size:15px;font-weight:bold;fill:#2C2C2A}.h{font-size:16px;font-weight:bold;fill:#2C2C2A}
+.gray{fill:#F1EFE8;stroke:#5F5E5A}.teal{fill:#E1F5EE;stroke:#0F6E56}.blue{fill:#E6F1FB;stroke:#185FA5}.amber{fill:#FAEEDA;stroke:#854F0B}.purple{fill:#EEEDFE;stroke:#534AB7}
+rect{stroke-width:1}
+</style>
+<defs>
+<marker id="mg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<marker id="mb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#185FA5" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="1000" height="420" fill="#ffffff" stroke="none"/>
+
+<text class="h" x="30" y="34">docker compose up -d --build 的启动顺序（空数据卷实测 47 秒）</text>
+
+<!-- 第一列：中间件 -->
+<rect class="gray" x="30" y="60" width="220" height="62" rx="8"/>
+<text class="b" x="46" y="85">mysql</text>
+<text class="s" x="46" y="107">第一次：建库 + 执行 migrations</text>
+
+<rect class="gray" x="30" y="140" width="220" height="62" rx="8"/>
+<text class="b" x="46" y="165">elasticsearch</text>
+<text class="s" x="46" y="187">带 IK 分词的镜像</text>
+
+<rect class="gray" x="30" y="240" width="220" height="62" rx="8"/>
+<text class="b" x="46" y="265">redis</text>
+<text class="s" x="46" y="287">缓存、幂等键</text>
+
+<rect class="amber" x="30" y="320" width="220" height="62" rx="8"/>
+<text class="b" x="46" y="345">kafka</text>
+<text class="s" x="46" y="367">消息</text>
+
+<!-- 第二列：init -->
+<rect class="blue" x="390" y="96" width="250" height="70" rx="8" stroke-dasharray="5 4"/>
+<text class="b" x="406" y="122">init（一次性）</text>
+<text class="s" x="406" y="146">./seed &amp;&amp; ./esindex -if-empty</text>
+
+<!-- 第三列：app -->
+<rect class="teal" x="740" y="190" width="230" height="110" rx="8"/>
+<text class="b" x="756" y="216">app（./server）</text>
+<text class="s" x="756" y="240">建 Kafka topic</text>
+<text class="s" x="756" y="262">建 ES 索引（已有就不动）</text>
+<text class="s" x="756" y="284">起 Relay 和两个消费者</text>
+
+<!-- 健康后：mysql / es → init -->
+<line x1="250" y1="91" x2="388" y2="118" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<line x1="250" y1="171" x2="388" y2="146" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="s" x="268" y="134">健康后</text>
+
+<!-- init 跑完 → app -->
+<line x1="640" y1="131" x2="738" y2="210" stroke="#185FA5" stroke-width="1.5" marker-end="url(#mb)"/>
+<text class="s" x="664" y="120">跑完且</text>
+<text class="s" x="664" y="138">退出码 0</text>
+
+<!-- 健康后：redis / kafka → app -->
+<line x1="250" y1="271" x2="738" y2="258" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<line x1="250" y1="351" x2="738" y2="282" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="s" x="440" y="300">健康后</text>
+
+<!-- 图例 -->
+<line x1="400" y1="380" x2="440" y2="380" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#mg)"/>
+<text class="s" x="450" y="385">condition: service_healthy（healthcheck 通过）</text>
+<line x1="400" y1="404" x2="440" y2="404" stroke="#185FA5" stroke-width="1.5" marker-end="url(#mb)"/>
+<text class="s" x="450" y="409">condition: service_completed_successfully</text>
+</svg>

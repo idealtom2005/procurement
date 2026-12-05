@@ -120,6 +120,25 @@ func (c *Client) EnsureIndex(ctx context.Context) error {
 	return c.must(c.do(ctx, "PUT", "/"+c.index, []byte(mapping)))
 }
 
+// Count 返回索引里有多少条；索引不存在返回 0（4-10：一键启动时判断要不要全量导入）。
+func (c *Client) Count(ctx context.Context) (int64, error) {
+	st, body, err := c.do(ctx, "GET", "/"+c.index+"/_count", nil)
+	if err != nil {
+		return 0, err
+	}
+	if st == 404 {
+		return 0, nil
+	}
+	if err := c.must(st, body, nil); err != nil {
+		return 0, err
+	}
+	var r struct {
+		Count int64 `json:"count"`
+	}
+	err = json.Unmarshal(body, &r)
+	return r.Count, err
+}
+
 // DropIndex 删掉整个索引（重建时用）。
 func (c *Client) DropIndex(ctx context.Context) error {
 	st, body, err := c.do(ctx, "DELETE", "/"+c.index, nil)

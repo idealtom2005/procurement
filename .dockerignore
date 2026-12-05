@@ -1,0 +1,5 @@
+# 构建镜像时不发给 Docker 的文件：git 历史、文档图片、ES 的 Dockerfile 目录
+.git
+docs
+docker
+*.md

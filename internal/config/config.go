@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -110,6 +111,13 @@ func overrideFromEnv(cfg *Config) {
 	}
 	if v := os.Getenv("REDIS_ADDR"); v != "" {
 		cfg.Redis.Addr = v
+	}
+	// 4-10：在 compose 里跑时，中间件地址是服务名（kafka:9092、http://elasticsearch:9200），不是 127.0.0.1
+	if v := os.Getenv("KAFKA_BROKERS"); v != "" {
+		cfg.Kafka.Brokers = strings.Split(v, ",") // 多个用逗号隔开
+	}
+	if v := os.Getenv("ES_ADDR"); v != "" {
+		cfg.ES.Addr = v
 	}
 	if v := os.Getenv("LOG_LEVEL"); v != "" {
 		cfg.Log.Level = v

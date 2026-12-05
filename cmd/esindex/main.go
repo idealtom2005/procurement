@@ -2,10 +2,12 @@
 // 平时物料新建、修改，走 Kafka 的 material.changed 增量同步，不用跑它。
 //
 //	go run ./cmd/esindex          // 删掉旧索引，按 mapping 重建，再一批 2000 条导进去
+//	go run ./cmd/esindex -if-empty  // ES 里已有数据就跳过（compose 的 init 用）
 package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -27,7 +29,11 @@ func main() {
 	}
 }
 
+// -if-empty：ES 里已经有物料就什么都不做（一键启动的 init 用）；不加就是删掉重建
+var ifEmpty = flag.Bool("if-empty", false, "ES 里已有数据就跳过")
+
 func run() error {
+	flag.Parse()
 	cfg, err := config.Load("config.yaml")
 	if err != nil {
 		return err
@@ -44,6 +50,17 @@ func run() error {
 	ctx := context.Background()
 	es := search.New(cfg.ES.Addr, cfg.ES.Index)
 	es.SetTimeout(time.Minute)
+	// 4-10：一键启动每次 up 都会跑 init，ES 里已经有数据就不重建（10 万条要 10 秒，重建期间搜不到）
+	if *ifEmpty {
+		n, err := es.Count(ctx)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			fmt.Printf("ES 里已有 %d 条物料，跳过导入\n", n)
+			return nil
+		}
+	}
 	if err := es.DropIndex(ctx); err != nil {
 		return err
 	}
