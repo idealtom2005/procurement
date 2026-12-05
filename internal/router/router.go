@@ -15,6 +15,7 @@ type Handlers struct {
 	PR       *handler.PRHandler
 	PO       *handler.POHandler
 	Supplier *handler.SupplierHandler
+	Material *handler.MaterialHandler
 }
 
 // New 是全部路由的唯一登记处：看这一个文件就知道有哪些接口、每个接口经过哪些中间件。
@@ -55,6 +56,10 @@ func New(mode string, secret []byte, idem gin.HandlerFunc, h Handlers) *gin.Engi
 	// 供应商（主数据）：查详情、修改
 	authed.GET("/suppliers/:id", mw.Require(auth.PermSupplierRead), h.Supplier.Get)
 	authed.PUT("/suppliers/:id", mw.Require(auth.PermSupplierWrite), h.Supplier.Update)
+
+	// 物料（主数据）：按关键字搜、修改（4-9）
+	authed.GET("/materials", mw.Require(auth.PermMaterialRead), h.Material.Search)
+	authed.PUT("/materials/:id", mw.Require(auth.PermMaterialWrite), h.Material.Update)
 
 	return r
 }

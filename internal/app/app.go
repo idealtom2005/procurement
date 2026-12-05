@@ -17,6 +17,7 @@ import (
 	"procurement/internal/mq"
 	"procurement/internal/repository"
 	"procurement/internal/router"
+	"procurement/internal/search"
 	"procurement/internal/service"
 )
 
@@ -26,6 +27,12 @@ type Option func(*options)
 
 type options struct {
 	onApproved func(poSvc *service.POService) service.ApprovedHook
+	searchMode string
+}
+
+// WithSearchMode 物料搜索用哪种做法：like = MySQL LIKE（4-9 改前），es = Elasticsearch（默认）。只给 esdemo 对比用。
+func WithSearchMode(mode string) Option {
+	return func(o *options) { o.searchMode = mode }
 }
 
 // WithOnApproved 换掉批准以后要做的事。传进来的函数拿到组装好的 POService，返回钩子。
@@ -54,6 +61,11 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 	o := options{onApproved: SaveApprovedEvent}
 	for _, opt := range opts {
 		opt(&o)
+	}
+	// 物料搜索：配了 ES 就走 ES（4-9）；esdemo -mode like 时不给 ES，只用 LIKE
+	var es *search.Client
+	if cfg.ES.Addr != "" && o.searchMode != "like" {
+		es = search.New(cfg.ES.Addr, cfg.ES.Index)
 	}
 	secret := []byte(cfg.Auth.Secret)
 
@@ -89,16 +101,26 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 		PR:       handler.NewPRHandler(prSvc),
 		PO:       handler.NewPOHandler(poSvc),
 		Supplier: handler.NewSupplierHandler(supplierSvc),
+		Material: handler.NewMaterialHandler(service.NewMaterialService(gdb, materialRepo, es)),
 	})
 }
 
-// Background 后台的两个程序（4-8）：投递程序把本地消息表发到 Kafka；消费者收到 pr.approved 生成待下单。
+// Background 后台程序：投递程序把本地消息表发到 Kafka（4-8）；每个下游一个消费者组：
+//   - po-generator 收 pr.approved，生成待下单（4-8）
+//   - es-sync 收 material.changed，把物料同步到 ES（4-9；没配 ES 就不起）
+//
 // 现在和 HTTP 服务跑在同一个进程里（cmd/server 各起一个 goroutine），量大了可以拆成单独的进程。
-func Background(cfg *config.Config, gdb *gorm.DB) (*mq.Relay, *mq.Consumer) {
+func Background(cfg *config.Config, gdb *gorm.DB) (*mq.Relay, []*mq.Consumer) {
 	poSvc := service.NewPOService(gdb, repository.NewPRRepository(gdb), repository.NewPORepository(gdb),
 		repository.NewMaterialRepository(gdb), repository.NewSupplierRepository(gdb))
 	relay := mq.NewRelay(gdb, mq.NewWriter(cfg.Kafka.Brokers))
 	consumer := mq.NewConsumer(cfg.Kafka.Brokers, cfg.Kafka.Group, mq.TopicPRApproved,
 		mq.PRApprovedHandler(poSvc.GeneratePending))
-	return relay, consumer
+	consumers := []*mq.Consumer{consumer}
+	if cfg.ES.Addr != "" {
+		matSvc := service.NewMaterialService(gdb, repository.NewMaterialRepository(gdb), search.New(cfg.ES.Addr, cfg.ES.Index))
+		consumers = append(consumers, mq.NewConsumer(cfg.Kafka.Brokers, cfg.ES.Group, mq.TopicMaterialChanged,
+			mq.MaterialChangedHandler(matSvc.SyncToES)))
+	}
+	return relay, consumers
 }

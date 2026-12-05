@@ -16,6 +16,7 @@ type Config struct {
 	MySQL  MySQLConfig  `yaml:"mysql"`
 	Redis  RedisConfig  `yaml:"redis"`
 	Kafka  KafkaConfig  `yaml:"kafka"`
+	ES     ESConfig     `yaml:"es"`
 	Auth   AuthConfig   `yaml:"auth"`
 }
 
@@ -23,6 +24,13 @@ type Config struct {
 type KafkaConfig struct {
 	Brokers []string `yaml:"brokers"`
 	Group   string   `yaml:"group"` // 生成待下单的消费者组
+}
+
+// ESConfig 4-9 加的。物料搜索走 ES；Addr 为空就只用 MySQL LIKE。
+type ESConfig struct {
+	Addr  string `yaml:"addr"`
+	Index string `yaml:"index"` // 物料索引名
+	Group string `yaml:"group"` // 把物料变更同步到 ES 的消费者组
 }
 
 type RedisConfig struct {
@@ -69,6 +77,7 @@ func defaults() Config {
 		},
 		Redis: RedisConfig{Addr: "127.0.0.1:6380", TTL: 10 * time.Minute, NullTTL: time.Minute},
 		Kafka: KafkaConfig{Group: "po-generator"},
+		ES:    ESConfig{Index: "material", Group: "es-sync"},
 		Auth:  AuthConfig{TokenTTL: 2 * time.Hour},
 	}
 }

@@ -21,6 +21,15 @@ type PRApproved struct {
 	PRID uint64 `json:"pr_id"`
 }
 
+// TopicMaterialChanged 物料新建、修改、停用了（4-9）。key 是物料 id：同一个物料的消息进同一个分区，按顺序处理。
+// 消息里只放 id，不放改后的内容：消费者自己去 MySQL 查最新的，晚到、重复、乱序都不会把旧内容写进 ES。
+const TopicMaterialChanged = "material.changed"
+
+// MaterialChanged 是 material.changed 消息的内容。
+type MaterialChanged struct {
+	MaterialID uint64 `json:"material_id"`
+}
+
 // OutboxEvent 对应 outbox_event 表的一行。
 type OutboxEvent struct {
 	ID        uint64

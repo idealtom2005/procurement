@@ -167,7 +167,7 @@ func (r *PRRepository) ListTodo(ctx context.Context, level int8) ([]model.Purcha
 	return list, err
 }
 
-// MaterialRepository：骨架只需要按 id 查物料。
+// MaterialRepository：按 id 查物料；4-9 加了按关键字搜。
 type MaterialRepository struct {
 	db *gorm.DB
 }
@@ -185,4 +185,36 @@ func (r *MaterialRepository) GetByIDs(ctx context.Context, ids []uint64) (map[ui
 		m[x.ID] = x
 	}
 	return m, nil
+}
+
+// SearchLike 用 LIKE '%关键字%' 在名称和规格里找（4-9 改前的做法，留给 esdemo 对比）。
+// 开头有 %，idx_name 用不上（4-5：B+ 树按开头排序），只能把整张表一行行比过去。
+func (r *MaterialRepository) SearchLike(ctx context.Context, q string, page, size int) ([]model.Material, int64, error) {
+	like := "%" + q + "%"
+	db := r.db.WithContext(ctx).Model(&model.Material{}).
+		Where("status = 1 AND (name LIKE ? OR spec LIKE ?)", like, like)
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []model.Material
+	err := db.Order("id").Offset((page - 1) * size).Limit(size).Find(&list).Error
+	return list, total, err
+}
+
+// Get 按 id 查一个物料，没有返回 gorm.ErrRecordNotFound。tx 为 nil 时用自己的连接。
+func (r *MaterialRepository) Get(ctx context.Context, tx *gorm.DB, id uint64) (*model.Material, error) {
+	if tx == nil {
+		tx = r.db
+	}
+	var m model.Material
+	if err := tx.WithContext(ctx).First(&m, id).Error; err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// Update 改一个物料的这些列。tx 是调用方的事务。
+func (r *MaterialRepository) Update(ctx context.Context, tx *gorm.DB, id uint64, cols map[string]any) error {
+	return tx.WithContext(ctx).Model(&model.Material{}).Where("id = ?", id).Updates(cols).Error
 }

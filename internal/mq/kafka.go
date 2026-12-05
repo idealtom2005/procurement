@@ -211,3 +211,15 @@ func PRApprovedHandler(gen func(ctx context.Context, tx *gorm.DB, prID uint64) e
 		return gen(ctx, nil, ev.PRID)
 	}
 }
+
+// MaterialChangedHandler 把 material.changed 交给 sync（按 id 把物料从 MySQL 同步到 ES）。
+func MaterialChangedHandler(sync func(ctx context.Context, id uint64) error) Handler {
+	return func(ctx context.Context, m kafka.Message) error {
+		var ev MaterialChanged
+		if err := json.Unmarshal(m.Value, &ev); err != nil || ev.MaterialID == 0 {
+			slog.ErrorContext(ctx, "material.changed 消息格式不对，跳过", "value", string(m.Value))
+			return nil
+		}
+		return sync(ctx, ev.MaterialID)
+	}
+}

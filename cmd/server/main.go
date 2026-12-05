@@ -12,6 +12,7 @@ import (
 	"procurement/internal/db"
 	"procurement/internal/logger"
 	"procurement/internal/mq"
+	"procurement/internal/search"
 )
 
 func main() {
@@ -44,23 +45,35 @@ func run(cfgPath string) error {
 		return err
 	}
 
+	// 4-9：ES 里还没有物料索引就按 mapping 建一个（空的，要再跑 go run ./cmd/esindex 导入）。
+	// 不建的话，消费者第一次写进去时 ES 会按猜的类型自动建索引，就没有 IK 分词了。
+	if cfg.ES.Addr != "" {
+		if err := search.New(cfg.ES.Addr, cfg.ES.Index).EnsureIndex(context.Background()); err != nil {
+			slog.Warn("建 ES 索引失败（ES 没起来？），搜索先退回 MySQL", "err", err)
+		}
+	}
+
 	// 组装各层的代码在 internal/app，cmd/demo 也用它
 	r := app.New(cfg, gdb)
 
 	// 4-8：后台跑投递程序和消费者。没配 Kafka 就不跑，审批照样成功，消息留在 outbox_event 里等以后发
 	if len(cfg.Kafka.Brokers) > 0 {
 		ctx := context.Background()
-		if err := mq.EnsureTopic(cfg.Kafka.Brokers[0], mq.TopicPRApproved, 3); err != nil {
-			slog.Warn("建 topic 失败（Kafka 没起来？），消息先留在本地消息表", "err", err)
-		}
-		relay, consumer := app.Background(cfg, gdb)
-		defer consumer.Close()
-		go relay.Run(ctx)
-		go func() {
-			if err := consumer.Run(ctx); err != nil {
-				slog.Error("消费者退出", "err", err)
+		for _, topic := range []string{mq.TopicPRApproved, mq.TopicMaterialChanged} {
+			if err := mq.EnsureTopic(cfg.Kafka.Brokers[0], topic, 3); err != nil {
+				slog.Warn("建 topic 失败（Kafka 没起来？），消息先留在本地消息表", "topic", topic, "err", err)
 			}
-		}()
+		}
+		relay, consumers := app.Background(cfg, gdb)
+		go relay.Run(ctx)
+		for _, c := range consumers {
+			defer c.Close()
+			go func() {
+				if err := c.Run(ctx); err != nil {
+					slog.Error("消费者退出", "err", err)
+				}
+			}()
+		}
 	}
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)

@@ -30,5 +30,11 @@ kafka:
   brokers: ["127.0.0.1:9094"]
   group: po-generator      # 消费者组：组里的几个消费者分着读，每条消息组里只给一个
 
+es:
+  # compose 的 Elasticsearch（带 IK 中文分词）：宿主机 9200。物料搜索走它（4-9）
+  addr: "http://127.0.0.1:9200"
+  index: material
+  group: es-sync           # 消费者组：收 material.changed，把物料写进 ES。和 po-generator 分开，各自收到全部消息
+
 auth:
   token_ttl: 2h            # JWT 过期时间。设短一些：token 发出去以后收不回来，停用账号要等它过期
