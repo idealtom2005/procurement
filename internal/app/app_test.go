@@ -67,7 +67,7 @@ func setup(t *testing.T) *testEnv {
 	e := &testEnv{base: srv.URL + "/api/v1", tokens: map[string]string{}, gdb: gdb}
 	gdb.Raw("SELECT id FROM material WHERE code = 'M001'").Scan(&e.material)
 
-	for _, u := range []string{"zhangsan", "lisi", "zhouba", "wangwu"} {
+	for _, u := range []string{"zhangsan", "lisi", "zhouba", "wangwu", "chenqi"} {
 		st, code, body := e.do(u, "POST", "/auth/login", map[string]any{"username": u, "password": devdata.DevPassword})
 		var r struct {
 			Data struct {

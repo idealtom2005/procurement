@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 
 	"procurement/internal/model"
@@ -30,6 +31,31 @@ func (r *PORepository) GetPO(ctx context.Context, id uint64) (*model.PurchaseOrd
 		return nil, err
 	}
 	return &po, nil
+}
+
+// GetPOByPRID 按申请查订单（含明细）。一张申请最多一张订单（uk_pr_id）。
+func (r *PORepository) GetPOByPRID(ctx context.Context, prID uint64) (*model.PurchaseOrder, error) {
+	var po model.PurchaseOrder
+	err := r.db.WithContext(ctx).Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("id") }).
+		Where("pr_id = ?", prID).First(&po).Error
+	if err != nil {
+		return nil, err
+	}
+	return &po, nil
+}
+
+// ConfirmPending 待下单 → 待收货，填上供应商、采购员、总额。
+// 条件更新 WHERE status = 待下单：两个人同时确认同一张，只有先到的改到 1 行。
+func (r *PORepository) ConfirmPending(ctx context.Context, id uint64, cols map[string]any) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&model.PurchaseOrder{}).
+		Where("id = ? AND status = ?", id, model.POPending).Updates(cols)
+	return res.RowsAffected == 1, res.Error
+}
+
+// SetItemPrice 给订单行填成交单价和金额。
+func (r *PORepository) SetItemPrice(ctx context.Context, itemID uint64, price, amount decimal.Decimal) error {
+	return r.db.WithContext(ctx).Model(&model.POItem{}).Where("id = ?", itemID).
+		Updates(map[string]any{"unit_price": price, "amount": amount}).Error
 }
 
 func (r *PORepository) UpdatePOStatus(ctx context.Context, id uint64, st model.POStatus) error {

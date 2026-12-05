@@ -1,6 +1,7 @@
 # 本地开发用的 MySQL 和 Redis（从原来的 T5-docker 搬过来，项目名保持 t5，数据卷不变）。Go 代码连：
 #   MySQL  127.0.0.1:3307   (root / root；P1 用库 procurement_p1，第一次要按 README 建库建表)
 #   Redis  127.0.0.1:6380   (无密码)
+#   Kafka  127.0.0.1:9094   (4-8 加的，单节点 KRaft 模式，不需要 ZooKeeper)
 # 宿主端口用 3307/6380，是因为 Ubuntu 里的原生 MySQL/Redis 已占 3306/6379。
 # 密码只用于本地开发，不要用于线上。
 
@@ -35,6 +36,37 @@ services:
       timeout: 3s
       retries: 10
 
+  # 4-8：审批通过的事件经 Kafka 送给"生成待下单"的消费者。
+  # 两个监听地址：容器之间用 kafka:9092，宿主机上的 Go 程序用 127.0.0.1:9094。
+  kafka:
+    image: apache/kafka:3.9.1
+    ports:
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller        # 一个节点既存消息（broker）又管元数据（controller）
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://127.0.0.1:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1     # 只有一个节点，副本只能 1 份
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0     # 消费者加入组后不等 3 秒，实验快一些
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_LOG_DIRS: /var/lib/kafka/data           # 消息存这里（挂了数据卷，重启容器不丢）
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+
 volumes:
   mysql_data:
   redis_data:
+  kafka_data:

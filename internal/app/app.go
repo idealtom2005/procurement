@@ -2,6 +2,8 @@
 package app
 
 import (
+	"context"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -11,13 +13,48 @@ import (
 	"procurement/internal/config"
 	"procurement/internal/handler"
 	"procurement/internal/middleware"
+	"procurement/internal/model"
+	"procurement/internal/mq"
 	"procurement/internal/repository"
 	"procurement/internal/router"
 	"procurement/internal/service"
 )
 
+// Option 改 New 的默认组装，只给实验程序用（mqdemo 换掉"批准以后要做的事"）。
+// 写法和 4-2 的 scope 一样：Option 是一个函数，New 依次调用它们去改 options。
+type Option func(*options)
+
+type options struct {
+	onApproved func(poSvc *service.POService) service.ApprovedHook
+}
+
+// WithOnApproved 换掉批准以后要做的事。传进来的函数拿到组装好的 POService，返回钩子。
+func WithOnApproved(f func(poSvc *service.POService) service.ApprovedHook) Option {
+	return func(o *options) { o.onApproved = f }
+}
+
+// SyncGenerate 批准以后在审批事务里直接生成待下单：生成失败，审批也失败（4-8 改前的做法，只留给 mqdemo 对比）。
+func SyncGenerate(poSvc *service.POService) service.ApprovedHook {
+	return func(ctx context.Context, tx *gorm.DB, pr *model.PurchaseRequest) error {
+		return poSvc.GeneratePending(ctx, tx, pr.ID)
+	}
+}
+
+// SaveApprovedEvent 批准以后在审批事务里只往本地消息表插一条 pr.approved（4-8 改后，默认）。
+// 生成待下单交给 Kafka 的消费者，在事务外面做，失败了不影响审批。key 用申请 id。
+func SaveApprovedEvent(_ *service.POService) service.ApprovedHook {
+	return func(ctx context.Context, tx *gorm.DB, pr *model.PurchaseRequest) error {
+		return mq.Save(ctx, tx, mq.TopicPRApproved, strconv.FormatUint(pr.ID, 10), mq.PRApproved{PRID: pr.ID})
+	}
+}
+
 // New 从底层往上构造，每一层只依赖它下面那一层：repository → service → handler → router。
-func New(cfg *config.Config, gdb *gorm.DB) *gin.Engine {
+// opts ...Option 是可变参数（4-2 第一次见）：不传就是正常的组装。
+func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
+	o := options{onApproved: SaveApprovedEvent}
+	for _, opt := range opts {
+		opt(&o)
+	}
 	secret := []byte(cfg.Auth.Secret)
 
 	userRepo := repository.NewUserRepository(gdb)
@@ -29,6 +66,7 @@ func New(cfg *config.Config, gdb *gorm.DB) *gin.Engine {
 	authSvc := service.NewAuthService(userRepo, secret, cfg.Auth.TokenTTL)
 	prSvc := service.NewPRService(gdb, prRepo, materialRepo)
 	poSvc := service.NewPOService(gdb, prRepo, poRepo, materialRepo, supplierRepo)
+	prSvc.SetOnApproved(o.onApproved(poSvc))
 	// go-redis 的客户端第一次用到时才建连接，这里不会连 Redis
 	// 缓存只是加速：Redis 慢了或挂了要快速失败、改查数据库，所以超时设短、不重试
 	// （默认连不上要重试 5 次、命令再重试 3 次，实测 Redis 挂掉后每个请求 244ms）
@@ -52,4 +90,15 @@ func New(cfg *config.Config, gdb *gorm.DB) *gin.Engine {
 		PO:       handler.NewPOHandler(poSvc),
 		Supplier: handler.NewSupplierHandler(supplierSvc),
 	})
+}
+
+// Background 后台的两个程序（4-8）：投递程序把本地消息表发到 Kafka；消费者收到 pr.approved 生成待下单。
+// 现在和 HTTP 服务跑在同一个进程里（cmd/server 各起一个 goroutine），量大了可以拆成单独的进程。
+func Background(cfg *config.Config, gdb *gorm.DB) (*mq.Relay, *mq.Consumer) {
+	poSvc := service.NewPOService(gdb, repository.NewPRRepository(gdb), repository.NewPORepository(gdb),
+		repository.NewMaterialRepository(gdb), repository.NewSupplierRepository(gdb))
+	relay := mq.NewRelay(gdb, mq.NewWriter(cfg.Kafka.Brokers))
+	consumer := mq.NewConsumer(cfg.Kafka.Brokers, cfg.Kafka.Group, mq.TopicPRApproved,
+		mq.PRApprovedHandler(poSvc.GeneratePending))
+	return relay, consumer
 }

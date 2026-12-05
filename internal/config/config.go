@@ -15,7 +15,14 @@ type Config struct {
 	Log    LogConfig    `yaml:"log"`
 	MySQL  MySQLConfig  `yaml:"mysql"`
 	Redis  RedisConfig  `yaml:"redis"`
+	Kafka  KafkaConfig  `yaml:"kafka"`
 	Auth   AuthConfig   `yaml:"auth"`
+}
+
+// KafkaConfig 4-8 加的。Brokers 为空就不启动投递程序和消费者：审批照样成功，消息留在本地消息表里。
+type KafkaConfig struct {
+	Brokers []string `yaml:"brokers"`
+	Group   string   `yaml:"group"` // 生成待下单的消费者组
 }
 
 type RedisConfig struct {
@@ -61,6 +68,7 @@ func defaults() Config {
 			SlowThreshold:   200 * time.Millisecond,
 		},
 		Redis: RedisConfig{Addr: "127.0.0.1:6380", TTL: 10 * time.Minute, NullTTL: time.Minute},
+		Kafka: KafkaConfig{Group: "po-generator"},
 		Auth:  AuthConfig{TokenTTL: 2 * time.Hour},
 	}
 }

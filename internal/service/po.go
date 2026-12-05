@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -38,7 +39,50 @@ type CreatePOInput struct {
 	Prices     map[uint64]decimal.Decimal // 物料 id → 成交单价
 }
 
-// CreatePO 由已批准的申请下单：抄快照建订单 → 申请改成"已下单"，在同一个事务里。
+// GeneratePending 申请批准以后"生成待下单"（4-8）：抄申请明细建一张待下单的订单，供应商、价格留给陈七填。
+// tx 传审批的事务就和审批一起提交、一起回滚；传 nil 就自己用一条连接（消费者那样）。
+//
+// 同一张申请来第二次（重复调用、重复消息）：插入撞 uk_pr_id，说明已经生成过，当成功返回 nil。
+func (s *POService) GeneratePending(ctx context.Context, tx *gorm.DB, prID uint64) error {
+	prs, pos := s.prs, s.pos
+	if tx != nil {
+		prs, pos = prs.WithTx(tx), pos.WithTx(tx)
+	}
+	pr, err := prs.GetDetail(ctx, prID)
+	if err != nil {
+		return err
+	}
+	if pr.Status != model.PRApproved {
+		return nil // 已经下过单、已撤回：不用生成
+	}
+	ids := make([]uint64, 0, len(pr.Items))
+	for _, it := range pr.Items {
+		ids = append(ids, it.MaterialID)
+	}
+	mats, err := s.materials.GetByIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	po := &model.PurchaseOrder{PONo: genNo("PO"), PRID: pr.ID, Status: model.POPending}
+	for _, it := range pr.Items {
+		m := mats[it.MaterialID]
+		po.Items = append(po.Items, model.POItem{
+			MaterialID: m.ID, MaterialName: m.Name, Spec: m.Spec, Unit: m.Unit, Quantity: it.Quantity, // 快照
+		})
+	}
+	if err := pos.CreatePO(ctx, po); err != nil {
+		if isDuplicate(err) {
+			slog.InfoContext(ctx, "这张申请已经有订单，跳过", "pr_id", prID)
+			return nil
+		}
+		return err
+	}
+	slog.InfoContext(ctx, "生成待下单", "pr_id", prID, "po_no", po.PONo)
+	return nil
+}
+
+// CreatePO 下单：陈七给已批准的申请选供应商、填成交价，申请改成"已下单"，在同一个事务里。
+// 已经有待下单（4-8）：在它上面填价格，待下单 → 待收货；还没有：和以前一样直接建订单。
 func (s *POService) CreatePO(ctx context.Context, by Caller, in CreatePOInput) (*model.PurchaseOrder, error) {
 	sup, err := s.suppliers.Get(ctx, in.SupplierID)
 	if err != nil || sup.Status != model.SupplierActive {
@@ -58,41 +102,87 @@ func (s *POService) CreatePO(ctx context.Context, by Caller, in CreatePOInput) (
 		if pr.Status != model.PRApproved {
 			return apperr.ErrBadStatus // 没批完、已经下过单：409
 		}
-
-		ids := make([]uint64, 0, len(pr.Items))
 		for _, it := range pr.Items {
-			ids = append(ids, it.MaterialID)
-		}
-		mats, err := s.materials.GetByIDs(ctx, ids)
-		if err != nil {
-			return err
-		}
-
-		po = &model.PurchaseOrder{
-			PONo: genNo("PO"), PRID: pr.ID, SupplierID: sup.ID, BuyerID: by.ID, Status: model.POWaiting,
-		}
-		for _, it := range pr.Items {
-			price, found := in.Prices[it.MaterialID]
-			if !found || !price.IsPositive() {
+			if price, found := in.Prices[it.MaterialID]; !found || !price.IsPositive() {
 				return apperr.BadRequest(fmt.Sprintf("物料 %d 没有填成交单价", it.MaterialID))
 			}
-			m := mats[it.MaterialID]
-			amount := price.Mul(decimal.NewFromInt(int64(it.Quantity)))
-			po.Items = append(po.Items, model.POItem{
-				MaterialID: m.ID, MaterialName: m.Name, Spec: m.Spec, Unit: m.Unit, // 快照
-				Quantity: it.Quantity, UnitPrice: price, Amount: amount,
-			})
-			po.TotalAmount = po.TotalAmount.Add(amount)
 		}
-		if err := pos.CreatePO(ctx, po); err != nil {
-			if isDuplicate(err) {
-				return apperr.Conflict("这张申请已经下过单") // uk_pr_id 兜底
-			}
+
+		pending, err := pos.GetPOByPRID(ctx, pr.ID)
+		switch {
+		case err == nil:
+			po, err = confirmPending(ctx, pos, pending, by, sup.ID, in.Prices)
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			po, err = s.createDirect(ctx, pos, pr, by, sup.ID, in.Prices)
+		}
+		if err != nil {
 			return err
 		}
 		return prs.Update(ctx, pr.ID, map[string]any{"status": model.PROrdered, "version": gorm.Expr("version + 1")})
 	})
 	if err != nil {
+		return nil, err
+	}
+	return po, nil
+}
+
+// confirmPending 在待下单上填价格：待下单 → 待收货。
+func confirmPending(ctx context.Context, pos *repository.PORepository, po *model.PurchaseOrder,
+	by Caller, supplierID uint64, prices map[uint64]decimal.Decimal) (*model.PurchaseOrder, error) {
+	if po.Status != model.POPending {
+		return nil, apperr.Conflict("这张申请已经下过单")
+	}
+	po.TotalAmount = decimal.Zero
+	for i := range po.Items {
+		it := &po.Items[i]
+		it.UnitPrice = prices[it.MaterialID]
+		it.Amount = it.UnitPrice.Mul(decimal.NewFromInt(int64(it.Quantity)))
+		po.TotalAmount = po.TotalAmount.Add(it.Amount)
+		if err := pos.SetItemPrice(ctx, it.ID, it.UnitPrice, it.Amount); err != nil {
+			return nil, err
+		}
+	}
+	ok, err := pos.ConfirmPending(ctx, po.ID, map[string]any{
+		"supplier_id": supplierID, "buyer_id": by.ID, "total_amount": po.TotalAmount, "status": model.POWaiting,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, apperr.Conflict("这张申请已经下过单")
+	}
+	po.SupplierID, po.BuyerID, po.Status = supplierID, by.ID, model.POWaiting
+	return po, nil
+}
+
+// createDirect 没有待下单时直接建订单（3-1 起的做法）：抄快照建订单头和明细。
+func (s *POService) createDirect(ctx context.Context, pos *repository.PORepository, pr *model.PurchaseRequest,
+	by Caller, supplierID uint64, prices map[uint64]decimal.Decimal) (*model.PurchaseOrder, error) {
+	ids := make([]uint64, 0, len(pr.Items))
+	for _, it := range pr.Items {
+		ids = append(ids, it.MaterialID)
+	}
+	mats, err := s.materials.GetByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	po := &model.PurchaseOrder{
+		PONo: genNo("PO"), PRID: pr.ID, SupplierID: supplierID, BuyerID: by.ID, Status: model.POWaiting,
+	}
+	for _, it := range pr.Items {
+		price := prices[it.MaterialID]
+		m := mats[it.MaterialID]
+		amount := price.Mul(decimal.NewFromInt(int64(it.Quantity)))
+		po.Items = append(po.Items, model.POItem{
+			MaterialID: m.ID, MaterialName: m.Name, Spec: m.Spec, Unit: m.Unit, // 快照
+			Quantity: it.Quantity, UnitPrice: price, Amount: amount,
+		})
+		po.TotalAmount = po.TotalAmount.Add(amount)
+	}
+	if err := pos.CreatePO(ctx, po); err != nil {
+		if isDuplicate(err) {
+			return nil, apperr.Conflict("这张申请已经下过单") // uk_pr_id 兜底
+		}
 		return nil, err
 	}
 	return po, nil

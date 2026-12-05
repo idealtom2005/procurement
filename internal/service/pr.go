@@ -28,10 +28,18 @@ func (c Caller) Viewer() repository.Viewer {
 }
 
 type PRService struct {
-	db        *gorm.DB // 只用来开事务
-	prs       *repository.PRRepository
-	materials *repository.MaterialRepository
+	db         *gorm.DB // 只用来开事务
+	prs        *repository.PRRepository
+	materials  *repository.MaterialRepository
+	onApproved ApprovedHook
 }
+
+// ApprovedHook 是"整张申请批准以后要做的事"（4-8）。在审批的事务里调用，tx 就是这个事务：
+// 它返回错误，审批就跟着回滚。
+type ApprovedHook func(ctx context.Context, tx *gorm.DB, pr *model.PurchaseRequest) error
+
+// SetOnApproved 设置批准以后要做的事；不设就什么也不做。
+func (s *PRService) SetOnApproved(h ApprovedHook) { s.onApproved = h }
 
 func NewPRService(db *gorm.DB, prs *repository.PRRepository, materials *repository.MaterialRepository) *PRService {
 	return &PRService{db: db, prs: prs, materials: materials}
@@ -184,6 +192,9 @@ func (s *PRService) Approve(ctx context.Context, by Caller, prID uint64, comment
 			return err
 		}
 		if last {
+			if s.onApproved != nil {
+				return s.onApproved(ctx, tx, pr)
+			}
 			return nil
 		}
 		return prs.SetApprovalStatus(ctx, pr.ID, pr.CurrentStep+1, model.ApprovalPending)

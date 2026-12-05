@@ -24,6 +24,7 @@ const SupplierActive int8 = 2
 type POStatus int8
 
 const (
+	POPending   POStatus = 0 // 待下单（4-8）：申请批准后生成，抄了明细，供应商、价格等陈七填
 	POWaiting   POStatus = 1 // 待收货
 	POPartial   POStatus = 2 // 部分收货
 	POReceived  POStatus = 3 // 已收齐

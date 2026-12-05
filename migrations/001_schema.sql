@@ -123,10 +123,10 @@ CREATE TABLE purchase_order (
   id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   po_no        VARCHAR(32)     NOT NULL COMMENT '订单号，如 PO20261121000001',
   pr_id        BIGINT UNSIGNED NOT NULL COMMENT '来源申请 → purchase_request.id',
-  supplier_id  BIGINT UNSIGNED NOT NULL COMMENT '采购员比价后选定的供应商 → supplier.id，必须是启用状态',
-  buyer_id     BIGINT UNSIGNED NOT NULL COMMENT '下单的采购员 → user.id',
+  supplier_id  BIGINT UNSIGNED NOT NULL COMMENT '采购员比价后选定的供应商 → supplier.id，必须是启用状态；待下单时为 0',
+  buyer_id     BIGINT UNSIGNED NOT NULL COMMENT '下单的采购员 → user.id；待下单时为 0',
   total_amount DECIMAL(14,2)   NOT NULL COMMENT '订单总额 = 明细金额之和',
-  status       TINYINT         NOT NULL DEFAULT 1 COMMENT '1 待收货 2 部分收货 3 已收齐 4 已完成（发票全部匹配通过） 5 已取消',
+  status       TINYINT         NOT NULL DEFAULT 1 COMMENT '0 待下单（4-8：申请批准后由消费者生成，供应商、价格还没定） 1 待收货 2 部分收货 3 已收齐 4 已完成（发票全部匹配通过） 5 已取消',
   created_at   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
@@ -212,3 +212,20 @@ CREATE TABLE invoice_item (
   KEY idx_invoice (invoice_id),
   KEY idx_po_item (po_item_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='发票明细';
+
+-- ========== 本地消息表（4-8） ==========
+
+-- 申请批准时，和"申请改成已批准"在同一个事务里插一行：审批成功，这条消息就一定在；审批回滚，它也一起没了。
+-- 投递程序（mq.Relay）按 id 顺序捞 status = 0 的行发到 Kafka，发成功改成 1。
+-- 发完、还没改成 1 就挂了，下次会再发一次（至少一次），所以消费者要幂等：生成待下单靠 purchase_order.uk_pr_id。
+CREATE TABLE outbox_event (
+  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  topic      VARCHAR(64)     NOT NULL COMMENT 'Kafka topic，如 pr.approved',
+  msg_key    VARCHAR(64)     NOT NULL COMMENT 'Kafka 消息的 key（申请 id）：同一个 key 进同一个分区',
+  payload    JSON            NOT NULL COMMENT '消息体，如 {"pr_id": 101}',
+  status     TINYINT         NOT NULL DEFAULT 0 COMMENT '0 待发送 1 已发送',
+  created_at DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  sent_at    DATETIME(3)     NULL COMMENT '发送成功的时间',
+  PRIMARY KEY (id),
+  KEY idx_status_id (status, id) COMMENT '投递程序按 id 顺序捞待发送的'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='本地消息表（4-8）';
