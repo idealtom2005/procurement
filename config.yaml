@@ -37,4 +37,10 @@ es:
   group: es-sync           # 消费者组：收 material.changed，把物料写进 ES。和 po-generator 分开，各自收到全部消息
 
 auth:
-  token_ttl: 2h            # JWT 过期时间。设短一些：token 发出去以后收不回来，停用账号要等它过期
+  token_ttl: 24h           # JWT 过期时间。本地开发设长一点（6-1：改代码重建时不用老是重新登录）；线上要短，token 发出去收不回来，停用账号要等它过期
+
+llm:
+  # 6-2 采购助手调的大模型（OpenAI 兼容接口）。key 只从环境变量 LLM_API_KEY 读（本机写在 .env，已被 git 忽略）
+  base_url: "https://api.deepseek.com"
+  model: deepseek-flash
+  max_steps: 6             # Agent 循环最多转几轮：防止模型一直调工具停不下来

@@ -46,18 +46,44 @@ type createPRReq struct {
 	} `json:"items" binding:"required,min=1"`
 }
 
+func (r createPRReq) input() service.CreatePRInput {
+	in := service.CreatePRInput{Title: r.Title, Reason: r.Reason}
+	for _, it := range r.Items {
+		in.Items = append(in.Items, service.CreatePRItem{MaterialID: it.MaterialID, Quantity: it.Quantity, EstPrice: it.EstPrice})
+	}
+	return in
+}
+
+// Update PUT /purchase-requests/:id（6-1）：改草稿或被驳回的申请，改完是草稿
+func (h *PRHandler) Update(c *gin.Context) {
+	id, err := pathID(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var req createPRReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	if err := h.svc.Update(c.Request.Context(), caller(c), id, req.input()); err != nil {
+		fail(c, err)
+		return
+	}
+	ok(c, nil)
+}
+
+// Cancel POST /purchase-requests/:id/cancel（6-1）：撤回草稿或审批中的申请
+func (h *PRHandler) Cancel(c *gin.Context) {
+	h.action(c, h.svc.Cancel)
+}
+
 // Create POST /purchase-requests
 func (h *PRHandler) Create(c *gin.Context) {
 	var req createPRReq
-	if err := c.ShouldBindJSON(&req); err != nil {
-		fail(c, apperr.BadRequest("参数错误: "+err.Error()))
+	if !bindJSON(c, &req) {
 		return
 	}
-	in := service.CreatePRInput{Title: req.Title, Reason: req.Reason}
-	for _, it := range req.Items {
-		in.Items = append(in.Items, service.CreatePRItem{MaterialID: it.MaterialID, Quantity: it.Quantity, EstPrice: it.EstPrice})
-	}
-	pr, err := h.svc.Create(c.Request.Context(), caller(c), in)
+	pr, err := h.svc.Create(c.Request.Context(), caller(c), req.input())
 	if err != nil {
 		fail(c, err)
 		return
@@ -101,14 +127,7 @@ func (h *PRHandler) Reject(c *gin.Context) {
 
 // List GET /purchase-requests?page=1&size=20
 func (h *PRHandler) List(c *gin.Context) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1")) // 解析失败得到 0，下面兜底
-	size, _ := strconv.Atoi(c.DefaultQuery("size", "20"))
-	if page < 1 {
-		page = 1
-	}
-	if size < 1 || size > 100 {
-		size = 20 // 一页最多 100 条，防止一次拉几万行
-	}
+	page, size := pageArgs(c)
 	list, total, err := h.svc.List(c.Request.Context(), caller(c), page, size)
 	if err != nil {
 		fail(c, err)

@@ -344,7 +344,7 @@ func (b *background) stop() {
 
 func newPOService(gdb *gorm.DB) *service.POService {
 	return service.NewPOService(gdb, repository.NewPRRepository(gdb), repository.NewPORepository(gdb),
-		repository.NewMaterialRepository(gdb), repository.NewSupplierRepository(gdb))
+		repository.NewMaterialRepository(gdb), repository.NewSupplierRepository(gdb), repository.NewQuoteRepository(gdb))
 }
 
 func docker(args ...string) error {

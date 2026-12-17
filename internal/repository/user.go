@@ -55,3 +55,75 @@ func (r *UserRepository) GetByID(ctx context.Context, id uint64) (*model.User, e
 	}
 	return &u, nil
 }
+
+// ---------- 6-1 用户管理 ----------
+
+// Page 用户列表（管理员），按 id 分页，q 按用户名或姓名模糊找。
+func (r *UserRepository) Page(ctx context.Context, q string, page, size int) ([]model.User, int64, error) {
+	db := r.db.WithContext(ctx).Model(&model.User{})
+	if q != "" {
+		like := "%" + q + "%"
+		db = db.Where("username LIKE ? OR real_name LIKE ?", like, like)
+	}
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	list := []model.User{}
+	if err := db.Order("id").Offset((page - 1) * size).Limit(size).Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	// 6-1：供应商账号显示属于哪家
+	var sids []uint64
+	for _, u := range list {
+		if u.SupplierID != nil {
+			sids = append(sids, *u.SupplierID)
+		}
+	}
+	if len(sids) > 0 {
+		var sups []model.Supplier
+		if err := r.db.WithContext(ctx).Select("id, name").Where("id IN ?", sids).Find(&sups).Error; err != nil {
+			return nil, 0, err
+		}
+		names := map[uint64]string{}
+		for _, x := range sups {
+			names[x.ID] = x.Name
+		}
+		for i := range list {
+			if id := list[i].SupplierID; id != nil {
+				list[i].SupplierName = names[*id]
+			}
+		}
+	}
+	return list, total, nil
+}
+
+// Create 新建用户。用户名重复会撞 uk_username。
+func (r *UserRepository) Create(ctx context.Context, u *model.User) error {
+	return r.db.WithContext(ctx).Create(u).Error
+}
+
+// Update 改几列，返回改到的行数。
+func (r *UserRepository) Update(ctx context.Context, id uint64, cols map[string]any) (int64, error) {
+	res := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", id).Updates(cols)
+	return res.RowsAffected, res.Error
+}
+
+// Names 按 id 一次查出姓名（id → 姓名），列表页显示"申请人：张三"用，不用每行查一次。
+func Names(ctx context.Context, db *gorm.DB, ids []uint64) (map[uint64]string, error) {
+	m := map[uint64]string{}
+	if len(ids) == 0 {
+		return m, nil
+	}
+	var rows []struct {
+		ID       uint64
+		RealName string
+	}
+	if err := db.WithContext(ctx).Table("user").Select("id, real_name").Where("id IN ?", ids).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, x := range rows {
+		m[x.ID] = x.RealName
+	}
+	return m, nil
+}

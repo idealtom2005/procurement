@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"procurement/internal/model"
 )
@@ -45,8 +46,8 @@ type Viewer struct {
 func VisibleTo(v Viewer) func(*gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
 		switch v.Role {
-		case model.RoleAdmin:
-			return db // 全部
+		case model.RoleAdmin, model.RoleFinance:
+			return db // 全部（财务只读：改单、审批另有权限点挡着）
 		case model.RoleRequester:
 			return db.Where("purchase_request.requester_id = ?", v.UID)
 		case model.RoleApprover:
@@ -70,6 +71,12 @@ func (r *PRRepository) GetDetailFor(ctx context.Context, id uint64, v Viewer) (*
 // GetDetail 不加数据权限，给已经在 service 里判断过身份的写操作用（比如采购员下单）。
 func (r *PRRepository) GetDetail(ctx context.Context, id uint64) (*model.PurchaseRequest, error) {
 	return r.getDetail(ctx, id)
+}
+
+// GetDetailForUpdate 和 GetDetail 一样，但单头加行锁（SELECT ... FOR UPDATE），要在事务里用：
+// 别的事务再锁这一行要等本事务提交（6-1：下单和"生成待下单"的消费者靠它排队，见 POService.CreatePO）。
+func (r *PRRepository) GetDetailForUpdate(ctx context.Context, id uint64) (*model.PurchaseRequest, error) {
+	return r.getDetail(ctx, id, func(db *gorm.DB) *gorm.DB { return db.Clauses(clause.Locking{Strength: "UPDATE"}) })
 }
 
 // getDetail 查单头，再用两条 SQL 查明细和审批记录（Preload：WHERE pr_id IN (...)）。
@@ -115,13 +122,6 @@ func (r *PRRepository) GetApproval(ctx context.Context, prID uint64, step int8) 
 		return nil, err
 	}
 	return &rec, nil
-}
-
-// CountApprovals 这张单一共几步，判断"是不是最后一步"。
-func (r *PRRepository) CountApprovals(ctx context.Context, prID uint64) (int64, error) {
-	var n int64
-	err := r.db.WithContext(ctx).Model(&model.ApprovalRecord{}).Where("pr_id = ?", prID).Count(&n).Error
-	return n, err
 }
 
 // UpdateApproval 改某一步的几列。
@@ -217,4 +217,32 @@ func (r *MaterialRepository) Get(ctx context.Context, tx *gorm.DB, id uint64) (*
 // Update 改一个物料的这些列。tx 是调用方的事务。
 func (r *MaterialRepository) Update(ctx context.Context, tx *gorm.DB, id uint64, cols map[string]any) error {
 	return tx.WithContext(ctx).Model(&model.Material{}).Where("id = ?", id).Updates(cols).Error
+}
+
+// ---------- 6-1 修改和撤回申请 ----------
+
+// MaxStep 这张单最大的步骤号。被驳回后改完再提交，新的审批步骤接着往后编号（旧记录留着当历史）。
+func (r *PRRepository) MaxStep(ctx context.Context, prID uint64) (int8, error) {
+	var n int8
+	err := r.db.WithContext(ctx).Model(&model.ApprovalRecord{}).Where("pr_id = ?", prID).
+		Select("COALESCE(MAX(step_no), 0)").Scan(&n).Error
+	return n, err
+}
+
+// ReplaceItems 改申请时整体换掉明细：删旧的、插新的（在调用方的事务里）。
+func (r *PRRepository) ReplaceItems(ctx context.Context, prID uint64, items []model.PRItem) error {
+	if err := r.db.WithContext(ctx).Where("pr_id = ?", prID).Delete(&model.PRItem{}).Error; err != nil {
+		return err
+	}
+	for i := range items {
+		items[i].PRID = prID
+	}
+	return r.db.WithContext(ctx).Create(&items).Error
+}
+
+// CloseOpenApprovals 撤回时把还没审的步骤（未轮到、待审批）关闭。
+func (r *PRRepository) CloseOpenApprovals(ctx context.Context, prID uint64) error {
+	return r.db.WithContext(ctx).Model(&model.ApprovalRecord{}).
+		Where("pr_id = ? AND status IN ?", prID, []model.ApprovalStatus{model.ApprovalWaiting, model.ApprovalPending}).
+		Update("status", model.ApprovalClosed).Error
 }

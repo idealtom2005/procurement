@@ -11,12 +11,14 @@ const (
 	RoleApprover  Role = "approver"  // 审批人
 	RoleBuyer     Role = "buyer"     // 采购员
 	RoleAdmin     Role = "admin"     // 管理员
+	RoleSupplier  Role = "supplier"  // 6-1：供应商账号：报价、发货、开票、看收款
+	RoleFinance   Role = "finance"   // 6-1：财务：看发票和三单匹配结果、放款
 )
 
 // Valid 判断是不是四个角色之一。新建用户、改角色时用它校验输入。
 func (r Role) Valid() bool {
 	switch r {
-	case RoleRequester, RoleApprover, RoleBuyer, RoleAdmin:
+	case RoleRequester, RoleApprover, RoleBuyer, RoleAdmin, RoleSupplier, RoleFinance:
 		return true
 	}
 	return false
@@ -40,6 +42,8 @@ type User struct {
 	RealName      string     `json:"real_name"`
 	Role          Role       `json:"role"`
 	ApprovalLevel int8       `json:"approval_level"`
+	SupplierID    *uint64    `json:"supplier_id"`                      // 6-1：供应商账号属于哪家，其他角色是 nil（NULL）
+	SupplierName  string     `json:"supplier_name,omitempty" gorm:"-"` // 页面显示用
 	Status        UserStatus `json:"status"`
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`

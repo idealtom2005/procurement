@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"procurement/internal/apperr"
+	"procurement/internal/auth"
 	"procurement/internal/model"
 	"procurement/internal/mq"
 	"procurement/internal/repository"
@@ -83,4 +84,74 @@ func (s *MaterialService) SyncToES(ctx context.Context, id uint64) error {
 		return err
 	}
 	return s.es.Upsert(ctx, *m)
+}
+
+// ---------- 6-1 详情、列表、新建、停用、历史成交价 ----------
+
+// Get 物料详情。
+func (s *MaterialService) Get(ctx context.Context, id uint64) (*model.Material, error) {
+	m, err := s.repo.Get(ctx, nil, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errMaterialNotFound
+	}
+	return m, err
+}
+
+// Page 不带关键字的列表（含停用的），维护物料的页面用；带关键字走 Search。
+func (s *MaterialService) Page(ctx context.Context, page, size int) ([]model.Material, int64, error) {
+	return s.repo.Page(ctx, page, size)
+}
+
+// Create 新建物料：和 Update 一样，同一个事务里插 material + 本地消息表的 material.changed，由消费者同步到 ES。
+func (s *MaterialService) Create(ctx context.Context, code string, in MaterialInput) (*model.Material, error) {
+	m := &model.Material{Code: code, Name: in.Name, Spec: in.Spec, Unit: in.Unit, Category: in.Category,
+		RefPrice: in.RefPrice, Status: model.MaterialActive}
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.repo.Create(ctx, tx, m); err != nil {
+			if isDuplicate(err) {
+				return apperr.Conflict("物料编码已存在")
+			}
+			return err
+		}
+		return mq.Save(ctx, tx, mq.TopicMaterialChanged, strconv.FormatUint(m.ID, 10), mq.MaterialChanged{MaterialID: m.ID})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// SetStatus 启用、停用。停用的物料搜不到（ES 查询带 status = 1）、不能再建申请；同样经消息同步到 ES。
+func (s *MaterialService) SetStatus(ctx context.Context, id uint64, status int8) error {
+	if status != model.MaterialActive && status != model.MaterialDisabled {
+		return apperr.BadRequest("status 只能是 1（启用）或 2（停用）")
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := s.repo.Get(ctx, tx, id); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errMaterialNotFound
+			}
+			return err
+		}
+		if err := s.repo.Update(ctx, tx, id, map[string]any{"status": status}); err != nil {
+			return err
+		}
+		return mq.Save(ctx, tx, mq.TopicMaterialChanged, strconv.FormatUint(id, 10), mq.MaterialChanged{MaterialID: id})
+	})
+}
+
+// PriceHistory 某个物料最近 20 次成交价（给采购员比价、6-2 的助手用）。
+// 6-1：申请人、审批人只看价格和时间，看不到成交给了哪家（字段权限：在后端去掉，不靠前端藏）。
+func (s *MaterialService) PriceHistory(ctx context.Context, by Caller, id uint64) ([]repository.PricePoint, error) {
+	if _, err := s.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	list, err := s.repo.PriceHistory(ctx, id, 20)
+	if err != nil || auth.SeesSuppliers(by.Role) {
+		return list, err
+	}
+	for i := range list {
+		list[i].SupplierID, list[i].SupplierName, list[i].PONo = 0, "", ""
+	}
+	return list, nil
 }

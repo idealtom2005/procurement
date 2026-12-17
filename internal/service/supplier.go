@@ -106,3 +106,93 @@ func (s *SupplierService) Update(ctx context.Context, id uint64, in UpdateInput)
 	}
 	return nil
 }
+
+// ---------- 6-1 列表、引入、准入审核、停用 ----------
+
+// List 供应商列表。status 为 0 不过滤。
+func (s *SupplierService) List(ctx context.Context, q string, status int8, page, size int) ([]model.Supplier, int64, error) {
+	return s.repo.List(ctx, q, status, page, size)
+}
+
+// CreateInput 引入供应商要的数据。
+type CreateInput struct {
+	Code, Name, ContactName, ContactPhone string
+}
+
+// Create 采购员引入供应商：状态是"待审核"，管理员审核通过前不能下单。
+func (s *SupplierService) Create(ctx context.Context, by Caller, in CreateInput) (*model.Supplier, error) {
+	sup := &model.Supplier{Code: in.Code, Name: in.Name, ContactName: in.ContactName, ContactPhone: in.ContactPhone,
+		Status: model.SupplierPending, CreatedBy: by.ID}
+	if err := s.repo.Create(ctx, sup); err != nil {
+		if isDuplicate(err) {
+			return nil, apperr.Conflict("供应商编码已存在")
+		}
+		return nil, err
+	}
+	s.rdb.Del(ctx, supplierKey(sup.ID)) // 之前有人查过这个 id 留下的空值缓存，删掉
+	return sup, nil
+}
+
+// Review 准入审核：通过 → 启用，驳回 → 驳回（必须写原因）。只能审"待审核"的，审核人不能是引入人（职责分离）。
+func (s *SupplierService) Review(ctx context.Context, by Caller, id uint64, pass bool, note string) error {
+	if !pass && note == "" {
+		return apperr.BadRequest("驳回必须写原因")
+	}
+	sup, err := s.repo.Get(ctx, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return errSupplierNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if sup.CreatedBy == by.ID {
+		return apperr.Forbidden("审核人不能是引入这家供应商的人")
+	}
+	to := model.SupplierRejected
+	if pass {
+		to = model.SupplierActive
+	}
+	ok, err := s.repo.UpdateIfStatus(ctx, id, model.SupplierPending, map[string]any{
+		"status": to, "reviewed_by": by.ID, "reviewed_at": time.Now(), "review_note": note,
+	})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apperr.ErrBadStatus // 不是待审核（已经审过了）
+	}
+	s.delCache(ctx, id)
+	return nil
+}
+
+// SetStatus 停用（启用 → 停用）或重新启用（停用 → 启用）。停用后不能再下单，历史单据照常显示。
+func (s *SupplierService) SetStatus(ctx context.Context, id uint64, to int8) error {
+	var from int8
+	switch to {
+	case model.SupplierDisabled:
+		from = model.SupplierActive
+	case model.SupplierActive:
+		from = model.SupplierDisabled
+	default:
+		return apperr.BadRequest("status 只能是 2（启用）或 4（停用）")
+	}
+	ok, err := s.repo.UpdateIfStatus(ctx, id, from, map[string]any{"status": to})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if _, err := s.repo.Get(ctx, id); errors.Is(err, gorm.ErrRecordNotFound) {
+			return errSupplierNotFound
+		}
+		return apperr.ErrBadStatus
+	}
+	s.delCache(ctx, id)
+	return nil
+}
+
+// delCache 改完库删缓存（Cache Aside，和 Update 一样），删失败只记日志。
+func (s *SupplierService) delCache(ctx context.Context, id uint64) {
+	if err := s.rdb.Del(ctx, supplierKey(id)).Err(); err != nil {
+		slog.WarnContext(ctx, "删缓存失败，旧值要等过期", "key", supplierKey(id), "err", err)
+	}
+}

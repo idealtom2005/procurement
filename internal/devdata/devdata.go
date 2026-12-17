@@ -17,6 +17,11 @@ import (
 // DevPassword 所有开发账号的密码，只用于本地。
 const DevPassword = "dev123456"
 
+// KeepExisting 为 true 时只补缺：账号、供应商、物料已经存在就不动（页面上改过的状态、名字、价格都保留）。
+// 默认 false = 覆盖成这里写的值，接口测试和演示程序要每次从同样的数据开始。
+// compose 的 init 每次 up 都会跑 cmd/seed，它把这个打开（6-1：不然每次重建 app 都会把页面上的改动还原）。
+var KeepExisting bool
+
 // Users：八个启用的账号覆盖四个角色和三个审批级别；1 级审批人故意有两个（李四、周八），4-3 测并发审批要用。
 // 郑十是第二个申请人，4-2 测"张三能不能看别人的申请"要用。孙九是停用账号，测"停用的用户不能登录"。
 func Users() []model.User {
@@ -30,6 +35,7 @@ func Users() []model.User {
 		{Username: "chenqi", RealName: "陈七", Role: model.RoleBuyer},
 		{Username: "sunjiu", RealName: "孙九", Role: model.RoleRequester, Status: model.UserDisabled},
 		{Username: "zhengshi", RealName: "郑十", Role: model.RoleRequester},
+		{Username: "caiwu", RealName: "冯会计", Role: model.RoleFinance}, // 6-1：财务，放款
 	}
 }
 
@@ -47,6 +53,12 @@ func SeedUsers(ctx context.Context, gdb *gorm.DB, password string) error {
 		u.PasswordHash = string(hash)
 		if u.Status == 0 { // 没写 Status 的，零值是 0，补成启用
 			u.Status = model.UserActive
+		}
+		if KeepExisting {
+			if err := gdb.WithContext(ctx).Clauses(clause.Insert{Modifier: "IGNORE"}).Create(u).Error; err != nil {
+				return fmt.Errorf("写入用户 %s: %w", u.Username, err)
+			}
+			continue
 		}
 		if err := repo.UpsertByUsername(ctx, u); err != nil {
 			return fmt.Errorf("写入用户 %s: %w", u.Username, err)
@@ -72,6 +84,11 @@ func SeedMasterData(ctx context.Context, gdb *gorm.DB) error {
 			"status": model.SupplierActive, "created_by": chenqi.ID, "reviewed_by": admin.ID, "review_note": "营业执照、开票资质齐全"},
 		{"code": "S002", "name": "明达办公", "contact_name": "周经理", "contact_phone": "13900000000",
 			"status": 1, "created_by": chenqi.ID, "reviewed_by": nil, "review_note": ""},
+		// 6-1：再加两家启用的，同一个物料才有几家报价可比
+		{"code": "S003", "name": "联创数码", "contact_name": "黄经理", "contact_phone": "13700000000",
+			"status": model.SupplierActive, "created_by": chenqi.ID, "reviewed_by": admin.ID, "review_note": "资质齐全"},
+		{"code": "S004", "name": "京东企业购", "contact_name": "吴经理", "contact_phone": "13600000000",
+			"status": model.SupplierActive, "created_by": chenqi.ID, "reviewed_by": admin.ID, "review_note": "资质齐全"},
 	}
 	for _, s := range suppliers {
 		if err := upsertByCode(db, "supplier", s); err != nil {
@@ -88,7 +105,10 @@ func SeedMasterData(ctx context.Context, gdb *gorm.DB) error {
 			return fmt.Errorf("写入物料 %s: %w", m["code"], err)
 		}
 	}
-	return nil
+	if err := seedQuotes(ctx, gdb); err != nil {
+		return err
+	}
+	return seedSupplierUsers(ctx, gdb)
 }
 
 // upsertByCode：INSERT ... ON DUPLICATE KEY UPDATE，编码（uk_code）已存在就把其他列更新成这里的值。
@@ -98,6 +118,9 @@ func upsertByCode(db *gorm.DB, table string, row map[string]any) error {
 		if k != "code" {
 			cols = append(cols, k)
 		}
+	}
+	if KeepExisting {
+		return db.Table(table).Clauses(clause.Insert{Modifier: "IGNORE"}).Create(row).Error
 	}
 	return db.Table(table).Clauses(clause.OnConflict{DoUpdates: clause.AssignmentColumns(cols)}).Create(row).Error
 }

@@ -1,0 +1,41 @@
+// 页面调后端只走这一个函数：带上 token，按后端的 {code, msg, data} 解包，出错弹提示。
+// 地址只写 /api/v1/...，不写域名和端口：开发时 Vite 转发、上线时 nginx 转发到 Go 服务。
+import { message } from 'antd'
+
+const TOKEN_KEY = 'token'
+export const getToken = () => localStorage.getItem(TOKEN_KEY)
+export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY))
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: number, msg: string) {
+    super(msg)
+  }
+}
+
+export async function api<T = any>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+  const token = getToken()
+  const res = await fetch('/api/v1' + path, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const json = await res.json().catch(() => ({ code: -1, msg: '服务器没有返回 JSON（' + res.status + '）' }))
+  if (res.status === 401 && path !== '/auth/login') {
+    setToken(null) // token 过期或无效：回登录页
+    location.href = '/login'
+  }
+  if (json.code !== 0) {
+    message.error(json.msg + (json.request_id ? `（请求编号 ${json.request_id}）` : ''))
+    throw new ApiError(res.status, json.code, json.msg)
+  }
+  return json.data as T
+}
+
+// 下单、收货这种"做两遍会出事"的接口带幂等键（后端 4-7 的幂等中间件）：同一次点击重试用同一个键
+export const idemKey = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) // 非 https、非 localhost 时没有 randomUUID
+
+export type Page<T> = { list: T[]; total: number; page: number; size: number }

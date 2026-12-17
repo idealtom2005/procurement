@@ -43,18 +43,24 @@ func run() error {
 		return err
 	}
 
+	// 默认只补缺，不覆盖页面上改过的数据；要把账号、供应商、物料恢复成初始值：SEED_RESET=1 go run ./cmd/seed
+	devdata.KeepExisting = os.Getenv("SEED_RESET") != "1"
+
 	password := devdata.DevPassword
 	if v := os.Getenv("SEED_PASSWORD"); v != "" {
 		password = v
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // 6-1：要写约 600 条报价、造历史单据，10 秒不够
 	defer cancel()
 
 	if err := devdata.SeedUsers(ctx, gdb, password); err != nil {
 		return err
 	}
 	if err := devdata.SeedMasterData(ctx, gdb); err != nil {
+		return err
+	}
+	if err := devdata.SeedHistory(ctx, gdb); err != nil { // 6-1：历史成交、待发货、待开票、待放款的演示数据，只造一次
 		return err
 	}
 

@@ -16,7 +16,7 @@ func TestPendingPO(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	gen := service.NewPOService(e.gdb, repository.NewPRRepository(e.gdb), repository.NewPORepository(e.gdb),
-		repository.NewMaterialRepository(e.gdb), repository.NewSupplierRepository(e.gdb)).GeneratePending
+		repository.NewMaterialRepository(e.gdb), repository.NewSupplierRepository(e.gdb), repository.NewQuoteRepository(e.gdb)).GeneratePending
 
 	id := e.submittedPR(t) // 20 台显示器，审 1、2 两级
 	for _, who := range []string{"lisi", "wangwu"} {
@@ -56,8 +56,8 @@ func TestPendingPO(t *testing.T) {
 
 	var sup uint64
 	e.gdb.Raw("SELECT id FROM supplier WHERE code = 'S001'").Scan(&sup)
-	body := map[string]any{"pr_id": id, "supplier_id": sup,
-		"items": []map[string]any{{"material_id": e.material, "unit_price": "1450"}}}
+	body := map[string]any{"pr_id": id, // 6-1：每个物料选一家供应商，成交价 = 这家的报价（华信 1450）
+		"items": []map[string]any{{"material_id": e.material, "supplier_id": sup}}}
 	if st, _, b := e.do("chenqi", "POST", "/purchase-orders", body); st != 200 {
 		t.Fatalf("陈七下单：%d %s", st, b)
 	}

@@ -55,5 +55,11 @@ func BadRequest(msg string) *Error { return newErr(http.StatusBadRequest, 40000,
 // NotFound 返回一个带具体说明的 404，比如"供应商不存在"。
 func NotFound(msg string) *Error { return newErr(http.StatusNotFound, 40400, msg) }
 
+// Forbidden 返回一个带具体原因的 403，比如"审核人不能是引入人"。
+func Forbidden(msg string) *Error { return newErr(http.StatusForbidden, 40302, msg) }
+
+// Unavailable 返回一个 503：功能暂时不能用，比如"助手没有配置大模型 key"（6-2）。
+func Unavailable(msg string) *Error { return newErr(http.StatusServiceUnavailable, 50300, msg) }
+
 // Conflict 返回一个带具体原因的 409，比如"收货数量超过未收数量"。
 func Conflict(msg string) *Error { return newErr(http.StatusConflict, 40900, msg) }

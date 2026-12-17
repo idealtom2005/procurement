@@ -1,5 +1,9 @@
-# 构建镜像时不发给 Docker 的文件：git 历史、文档图片、ES 的 Dockerfile 目录
+# 构建镜像时不发给 Docker 的文件：git 历史、文档图片、ES 的 Dockerfile 目录、前端（6-1，它有自己的 Dockerfile）
 .git
 docs
 docker
+web
 *.md
+
+.env
+.env.*

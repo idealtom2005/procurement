@@ -1,8 +1,11 @@
+
 // Package app 把各层组装成一个 HTTP 处理器。server 和 demo 都调它，保证演示跑的就是真实的那套路由和中间件。
 package app
 
 import (
 	"context"
+	"procurement/internal/agent"
+	"procurement/internal/llm"
 	"strconv"
 	"time"
 
@@ -74,10 +77,11 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 	poRepo := repository.NewPORepository(gdb)
 	materialRepo := repository.NewMaterialRepository(gdb)
 	supplierRepo := repository.NewSupplierRepository(gdb)
+	quoteRepo := repository.NewQuoteRepository(gdb)
 
 	authSvc := service.NewAuthService(userRepo, secret, cfg.Auth.TokenTTL)
-	prSvc := service.NewPRService(gdb, prRepo, materialRepo)
-	poSvc := service.NewPOService(gdb, prRepo, poRepo, materialRepo, supplierRepo)
+	prSvc := service.NewPRService(gdb, prRepo, materialRepo, quoteRepo)
+	poSvc := service.NewPOService(gdb, prRepo, poRepo, materialRepo, supplierRepo, quoteRepo)
 	prSvc.SetOnApproved(o.onApproved(poSvc))
 	// go-redis 的客户端第一次用到时才建连接，这里不会连 Redis
 	// 缓存只是加速：Redis 慢了或挂了要快速失败、改查数据库，所以超时设短、不重试
@@ -92,16 +96,29 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 	})
 	supplierSvc := service.NewSupplierService(supplierRepo, rdb, cfg.Redis.TTL, cfg.Redis.NullTTL)
 
+	materialSvc := service.NewMaterialService(gdb, materialRepo, es)
+	quoteSvc := service.NewQuoteService(quoteRepo, userRepo, materialRepo)
+	// 采购助手（6-2）：工具直接复用上面的 service；没配 key 就是 nil，接口返回 503
+	var assistant *agent.Agent
+	if cfg.LLM.APIKey != "" {
+		tools := agent.NewTools(agent.Deps{Materials: materialSvc, Quotes: quoteSvc, PRs: prSvc})
+		assistant = agent.New(llm.New(cfg.LLM.BaseURL, cfg.LLM.APIKey, cfg.LLM.Model), tools, cfg.LLM.MaxSteps)
+	}
+
 	// 幂等键留 24 小时：覆盖连点、网络重试、用户隔天刷新页面再点
 	idem := middleware.Idempotent(rdb, 24*time.Hour)
 
 	return router.New(cfg.Server.Mode, secret, idem, router.Handlers{
-		Health:   handler.NewHealthHandler(gdb),
-		Auth:     handler.NewAuthHandler(authSvc),
-		PR:       handler.NewPRHandler(prSvc),
-		PO:       handler.NewPOHandler(poSvc),
-		Supplier: handler.NewSupplierHandler(supplierSvc),
-		Material: handler.NewMaterialHandler(service.NewMaterialService(gdb, materialRepo, es)),
+		Health:    handler.NewHealthHandler(gdb),
+		Auth:      handler.NewAuthHandler(authSvc),
+		PR:        handler.NewPRHandler(prSvc),
+		PO:        handler.NewPOHandler(poSvc),
+		Supplier:  handler.NewSupplierHandler(supplierSvc),
+		Material:  handler.NewMaterialHandler(materialSvc),
+		User:      handler.NewUserHandler(service.NewUserService(userRepo)),
+		Dashboard: handler.NewDashboardHandler(service.NewDashboardService(repository.NewDashboardRepository(gdb))),
+		Quote:     handler.NewQuoteHandler(quoteSvc),
+		Assistant: handler.NewAssistantHandler(assistant),
 	})
 }
 
@@ -112,7 +129,7 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 // 现在和 HTTP 服务跑在同一个进程里（cmd/server 各起一个 goroutine），量大了可以拆成单独的进程。
 func Background(cfg *config.Config, gdb *gorm.DB) (*mq.Relay, []*mq.Consumer) {
 	poSvc := service.NewPOService(gdb, repository.NewPRRepository(gdb), repository.NewPORepository(gdb),
-		repository.NewMaterialRepository(gdb), repository.NewSupplierRepository(gdb))
+		repository.NewMaterialRepository(gdb), repository.NewSupplierRepository(gdb), repository.NewQuoteRepository(gdb))
 	relay := mq.NewRelay(gdb, mq.NewWriter(cfg.Kafka.Brokers))
 	consumer := mq.NewConsumer(cfg.Kafka.Brokers, cfg.Kafka.Group, mq.TopicPRApproved,
 		mq.PRApprovedHandler(poSvc.GeneratePending))

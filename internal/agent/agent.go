@@ -1,0 +1,110 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"procurement/internal/llm"
+	"procurement/internal/service"
+)
+
+// 系统提示词：身份、能做什么、规矩。规矩只是"叮嘱"，真正的限制在代码里（权限在工具里查，写库要用户确认）。
+const systemPrompt = `你是公司采购系统里的采购助手，帮员工查物料、查价格、起草采购申请。
+做事方法：先想清楚要几步，每一步需要数据就调工具；一个工具的结果是下一个工具的参数时，按顺序调。
+规矩：
+- 公司数据只能来自工具结果，不许编造物料、价格、单号。工具返回 error 时如实告诉用户。
+- 用户要买东西时：先查物料和价格，再调 draft_purchase_request 起草。你不能提交申请，只能起草；
+  起草后告诉用户"请在下面的卡片上核对，点确认提交"，不要说已经提交。
+- 回答简短，用中文，金额保留两位小数。`
+
+// ErrTooManySteps 转到最大轮数还没结束（最后一轮已经不给工具，正常到不了这里，兜底用）。
+var ErrTooManySteps = errors.New("转了太多轮还没办完，先停下：请把问题说得具体一些")
+
+// Event 推给浏览器的一条事件：一段文字、调了什么工具、工具结果、结束、出错。
+type Event struct {
+	Type string `json:"type"` // delta / tool_call / tool_result / draft / done / error
+	Text string `json:"text,omitempty"`
+	Tool string `json:"tool,omitempty"`
+	Args string `json:"args,omitempty"`
+}
+
+type Agent struct {
+	llm      *llm.Client
+	tools    *Tools
+	maxSteps int
+}
+
+func New(c *llm.Client, tools *Tools, maxSteps int) *Agent {
+	return &Agent{llm: c, tools: tools, maxSteps: maxSteps}
+}
+
+// Run 是 Agent 循环：调模型 → 有 tool_calls 就执行、结果追加进 messages、再调模型 → 没有 tool_calls 就是最终回答。
+// history 是前端传来的对话（只有 user 和 assistant 的文字）；by 是当前登录的人，工具都用它查数据。
+func (a *Agent) Run(ctx context.Context, by service.Caller, history []llm.Message, emit func(Event)) error {
+	msgs := append([]llm.Message{{Role: "system", Content: systemPrompt}}, history...)
+
+	for step := 1; step <= a.maxSteps; step++ {
+		start := time.Now()
+		tools := a.tools.Defs()
+		if step == a.maxSteps {
+			// 第 7 章：最后一轮不给工具，逼模型用已有结果给个回答，而不是转到上限直接报错
+			tools = nil
+			msgs = append(msgs, llm.Message{Role: "system", Content: "已经到最大步数，不能再调工具。请根据上面已有的结果直接回答；没办完的告诉用户还差什么。"})
+		}
+		ans, usage, err := a.chat(ctx, msgs, tools, emit)
+		if err != nil {
+			return err
+		}
+		slog.InfoContext(ctx, "agent step", "step", step, "tool_calls", len(ans.ToolCalls),
+			"prompt_tokens", usage.PromptTokens, "completion_tokens", usage.CompletionTokens, "ms", time.Since(start).Milliseconds())
+
+		msgs = append(msgs, ans) // 模型这一轮的回答（含 tool_calls）进历史，下一轮它才知道自己做过什么
+		if len(ans.ToolCalls) == 0 {
+			return nil // 没要工具：这就是最终回答，循环结束
+		}
+		for _, tc := range ans.ToolCalls { // 一轮里模型可能同时要好几个工具
+			emit(Event{Type: "tool_call", Tool: tc.Function.Name, Args: tc.Function.Arguments})
+			result := a.tools.Execute(ctx, by, tc)
+			slog.InfoContext(ctx, "agent tool", "tool", tc.Function.Name, "args", tc.Function.Arguments, "result_bytes", len(result))
+			emit(Event{Type: "tool_result", Tool: tc.Function.Name, Text: short(result, 200)})
+			if a.tools.NeedsConfirm(tc.Function.Name) && !isErr(result) {
+				emit(Event{Type: "draft", Tool: tc.Function.Name, Text: result}) // 第 6 章：完整草稿给页面画确认卡片
+			}
+			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
+		}
+	}
+	return ErrTooManySteps
+}
+
+// chat 调一次模型，失败了值得重试就再试一次（第 7 章）。
+// 只在还没推出任何文字时重试：已经推了半句话再重来，页面上会出现两遍。
+func (a *Agent) chat(ctx context.Context, msgs []llm.Message, tools []llm.Tool, emit func(Event)) (llm.Message, llm.Usage, error) {
+	for attempt := 1; ; attempt++ {
+		sent := false
+		ans, usage, err := a.llm.ChatStream(ctx, msgs, tools, func(d string) {
+			sent = true
+			emit(Event{Type: "delta", Text: d}) // 第 2 章：边生成边推
+		})
+		if err == nil || attempt == 2 || sent || !llm.Retryable(err) {
+			return ans, usage, err
+		}
+		slog.WarnContext(ctx, "agent llm retry", "attempt", attempt, "err", err)
+		select {
+		case <-time.After(time.Second): // 等一下再试，别立刻又撞上限流
+		case <-ctx.Done():
+			return ans, usage, ctx.Err()
+		}
+	}
+}
+
+func isErr(result string) bool { return strings.HasPrefix(result, `{"error"`) }
+
+func short(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}

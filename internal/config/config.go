@@ -19,6 +19,16 @@ type Config struct {
 	Kafka  KafkaConfig  `yaml:"kafka"`
 	ES     ESConfig     `yaml:"es"`
 	Auth   AuthConfig   `yaml:"auth"`
+	LLM    LLMConfig    `yaml:"llm"`
+}
+
+// LLMConfig 6-2 加的：采购助手调的大模型（OpenAI 兼容接口）。APIKey 为空助手就不可用，其他功能不受影响。
+type LLMConfig struct {
+	BaseURL  string `yaml:"base_url"`
+	Model    string `yaml:"model"`
+	MaxSteps int    `yaml:"max_steps"` // Agent 循环最多转几轮（第 7 章）
+	// APIKey 和 JWT 密钥一样只从环境变量 LLM_API_KEY 读，不写进 yaml、不进仓库
+	APIKey string `yaml:"-"`
 }
 
 // KafkaConfig 4-8 加的。Brokers 为空就不启动投递程序和消费者：审批照样成功，消息留在本地消息表里。
@@ -80,6 +90,7 @@ func defaults() Config {
 		Kafka: KafkaConfig{Group: "po-generator"},
 		ES:    ESConfig{Index: "material", Group: "es-sync"},
 		Auth:  AuthConfig{TokenTTL: 2 * time.Hour},
+		LLM:   LLMConfig{BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", MaxSteps: 6},
 	}
 }
 
@@ -122,6 +133,7 @@ func overrideFromEnv(cfg *Config) {
 	if v := os.Getenv("LOG_LEVEL"); v != "" {
 		cfg.Log.Level = v
 	}
+	cfg.LLM.APIKey = os.Getenv("LLM_API_KEY")
 	cfg.Auth.Secret = os.Getenv("JWT_SECRET")
 	// 本地开发没设 JWT_SECRET 时用固定的开发密钥，省得每次都设；release 模式不给默认值，validate 会报错
 	if cfg.Auth.Secret == "" && cfg.Server.Mode != "release" {

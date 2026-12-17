@@ -66,8 +66,17 @@ func setup(t *testing.T) *testEnv {
 	t.Cleanup(srv.Close) // 测试结束（不管成功失败）自动关掉
 	e := &testEnv{base: srv.URL + "/api/v1", tokens: map[string]string{}, gdb: gdb}
 	gdb.Raw("SELECT id FROM material WHERE code = 'M001'").Scan(&e.material)
+	// 6-1：测试按"华信报显示器 1450、键盘 200 是最低价"来写；供应商在页面上改过价也拉回来
+	for code, p := range map[string]string{"S001": "1450", "S003": "1480", "S004": "1520"} {
+		gdb.Exec(`UPDATE supplier_quote q JOIN supplier s ON s.id = q.supplier_id JOIN material m ON m.id = q.material_id
+			SET q.price = ?, q.status = 1 WHERE s.code = ? AND m.code = 'M001'`, p, code)
+	}
+	for code, p := range map[string]string{"S001": "200", "S003": "190", "S004": "210"} {
+		gdb.Exec(`UPDATE supplier_quote q JOIN supplier s ON s.id = q.supplier_id JOIN material m ON m.id = q.material_id
+			SET q.price = ?, q.status = 1 WHERE s.code = ? AND m.code = 'M002'`, p, code)
+	}
 
-	for _, u := range []string{"zhangsan", "lisi", "zhouba", "wangwu", "chenqi"} {
+	for _, u := range []string{"zhangsan", "lisi", "zhouba", "wangwu", "chenqi", "admin", "zhengshi", "caiwu", "huaxin", "lianchuang"} {
 		st, code, body := e.do(u, "POST", "/auth/login", map[string]any{"username": u, "password": devdata.DevPassword})
 		var r struct {
 			Data struct {

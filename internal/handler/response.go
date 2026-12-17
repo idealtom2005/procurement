@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -31,3 +32,30 @@ func fail(c *gin.Context, err error) {
 
 // userID 取 Auth 中间件存进 c 的当前用户 id。
 func userID(c *gin.Context) uint64 { return c.GetUint64("userID") }
+
+// pageArgs 取分页参数 ?page=1&size=20：page 至少 1，size 1～100，超出就用 20（防止一次拉几万行）。
+func pageArgs(c *gin.Context) (int, int) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	size, _ := strconv.Atoi(c.DefaultQuery("size", "20"))
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 || size > 100 {
+		size = 20
+	}
+	return page, size
+}
+
+// okList 列表接口统一返回 {list, total, page, size}。
+func okList(c *gin.Context, list any, total int64, page, size int) {
+	ok(c, gin.H{"list": list, "total": total, "page": page, "size": size})
+}
+
+// bindJSON 解析请求体，失败直接回 400，返回 false 让 handler 结束。
+func bindJSON(c *gin.Context, req any) bool {
+	if err := c.ShouldBindJSON(req); err != nil {
+		fail(c, apperr.BadRequest("参数错误: "+err.Error()))
+		return false
+	}
+	return true
+}
