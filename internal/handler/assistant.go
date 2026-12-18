@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -13,21 +14,27 @@ import (
 	"procurement/internal/agent"
 	"procurement/internal/apperr"
 	"procurement/internal/llm"
+	"procurement/internal/memory"
 )
 
 // AssistantHandler 采购助手（6-2）：POST /assistant/chat，回答用 SSE 一段一段推回去。
+// 6-3：对话存在服务端 Redis（memory.Store），前端只传对话 ID 和这一句话；太长了压成摘要（memory.Compactor）。
 type AssistantHandler struct {
-	agent *agent.Agent // nil 表示没配 LLM_API_KEY
+	agent   *agent.Agent // nil 表示没配 LLM_API_KEY
+	store   *memory.Store
+	compact *memory.Compactor
 }
 
-func NewAssistantHandler(a *agent.Agent) *AssistantHandler { return &AssistantHandler{agent: a} }
+func NewAssistantHandler(a *agent.Agent, s *memory.Store, c *memory.Compactor) *AssistantHandler {
+	return &AssistantHandler{agent: a, store: s, compact: c}
+}
 
 type chatReq struct {
-	Messages []struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
-	} `json:"messages" binding:"required"`
+	ConversationID string `json:"conversation_id" binding:"required"` // 前端开新对话时生成（UUID）
+	Message        string `json:"message" binding:"required"`
 }
+
+var convIDRe = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
 
 func (h *AssistantHandler) Chat(c *gin.Context) {
 	if h.agent == nil {
@@ -38,19 +45,20 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 	if !bindJSON(c, &req) {
 		return
 	}
-	// 前端传来的历史不可信：只收 user、assistant 两种（不让它伪造 system、tool），条数和长度有上限（token 就是钱）
-	if n := len(req.Messages); n == 0 || n > 20 || req.Messages[n-1].Role != "user" {
-		fail(c, apperr.BadRequest("消息 1～20 条，最后一条要是用户的问题"))
+	// 对话 ID 要拼进 Redis 的 key，只收字母数字和横线；一句话不超过 2000 字（token 就是钱）
+	if !convIDRe.MatchString(req.ConversationID) || len([]rune(req.Message)) > 2000 {
+		fail(c, apperr.BadRequest("conversation_id 是 8～64 位字母数字或横线，message 不超过 2000 字"))
 		return
 	}
-	history := make([]llm.Message, 0, len(req.Messages))
-	for _, m := range req.Messages {
-		if (m.Role != "user" && m.Role != "assistant") || len([]rune(m.Content)) > 2000 {
-			fail(c, apperr.BadRequest("消息只能是 user / assistant，每条不超过 2000 字"))
-			return
-		}
-		history = append(history, llm.Message{Role: m.Role, Content: m.Content})
+	by := caller(c)
+	// 6-3 第 1 章：历史从 Redis 读，不再信前端传来的历史（前端想伪造 system、tool 消息也无从下手）
+	summary, old, err := h.store.Load(c, by.ID, req.ConversationID)
+	if err != nil {
+		fail(c, apperr.Unavailable("读对话记录失败，请稍后再试"))
+		return
 	}
+	userMsg := llm.Message{Role: "user", Content: req.Message}
+	history := memory.Context(summary, append(old, userMsg))
 
 	// 从这里开始是 SSE：状态码 200 已经发出去，之后出错只能用 error 事件告诉前端
 	c.Header("Content-Type", "text/event-stream")
@@ -66,11 +74,44 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 	// 整次对话最多 90 秒；用户关掉页面时 c.Request.Context() 会被取消，调模型的请求也跟着停
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
 	defer cancel()
-	if err := h.agent.Run(ctx, caller(c), history, emit); err != nil {
+	out, err := h.agent.Run(ctx, by, history, emit)
+	if err != nil {
 		slog.WarnContext(ctx, "assistant failed", "err", err)
 		emit(agent.Event{Type: "error", Text: userMessage(err)})
 	}
+	// 这一轮的问题、工具调用和结果、回答都存回去（出错时存已经产生的部分）。
+	// 用 WithoutCancel：用户中途关了页面，已经发生的对话也要存下来
+	save := context.WithoutCancel(ctx)
+	if err := h.store.Append(save, by.ID, req.ConversationID, append([]llm.Message{userMsg}, out...)...); err != nil {
+		slog.WarnContext(ctx, "assistant save failed", "err", err)
+	}
 	emit(agent.Event{Type: "done"})
+	h.maybeCompact(save, by.ID, req.ConversationID)
+}
+
+// maybeCompact 第 2 章：存的对话超过上限就把旧的压成摘要。放在 done 之后做，用户已经看到回答了，不用等它；
+// 但仍在这个请求里做完（前端等流结束才能发下一句），避免和下一句同时改这段对话。
+func (h *AssistantHandler) maybeCompact(ctx context.Context, uid uint64, cid string) {
+	summary, msgs, err := h.store.Load(ctx, uid, cid)
+	if err != nil {
+		return
+	}
+	cut := h.compact.Split(msgs)
+	if cut < 0 {
+		return
+	}
+	start := time.Now()
+	newSummary, err := h.compact.Compact(ctx, summary, msgs[:cut])
+	if err != nil { // 压缩失败不影响对话：原文还在，下次再压
+		slog.WarnContext(ctx, "assistant compact failed", "err", err)
+		return
+	}
+	if err := h.store.Replace(ctx, uid, cid, newSummary, msgs[cut:]); err != nil {
+		slog.WarnContext(ctx, "assistant compact save failed", "err", err)
+		return
+	}
+	slog.InfoContext(ctx, "assistant compacted", "before_chars", memory.Size(msgs), "after_chars", memory.Size(msgs[cut:])+len([]rune(newSummary)),
+		"dropped_msgs", cut, "ms", time.Since(start).Milliseconds())
 }
 
 // userMessage 把内部错误翻成给用户看的话（第 7 章）：原始错误只进日志，

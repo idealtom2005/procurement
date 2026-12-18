@@ -18,6 +18,9 @@ const systemPrompt = `你是公司采购系统里的采购助手，帮员工查�
 - 公司数据只能来自工具结果，不许编造物料、价格、单号。工具返回 error 时如实告诉用户。
 - 用户要买东西时：先查物料和价格，再调 draft_purchase_request 起草。你不能提交申请，只能起草；
   起草后告诉用户"请在下面的卡片上核对，点确认提交"，不要说已经提交。
+- 用户问公司制度（审批权限、比价、紧急采购、付款、礼品等）时，先调 search_policy，只根据返回的条款回答，
+  每个结论后面用括号注明出处，照抄工具给的 source，如（《采购管理制度》第十条）。
+  返回的条款里没有答案，就说"采购制度里没有写这一点"，不要按常识猜。
 - 回答简短，用中文，金额保留两位小数。`
 
 // ErrTooManySteps 转到最大轮数还没结束（最后一轮已经不给工具，正常到不了这里，兜底用）。
@@ -42,9 +45,12 @@ func New(c *llm.Client, tools *Tools, maxSteps int) *Agent {
 }
 
 // Run 是 Agent 循环：调模型 → 有 tool_calls 就执行、结果追加进 messages、再调模型 → 没有 tool_calls 就是最终回答。
-// history 是前端传来的对话（只有 user 和 assistant 的文字）；by 是当前登录的人，工具都用它查数据。
-func (a *Agent) Run(ctx context.Context, by service.Caller, history []llm.Message, emit func(Event)) error {
+// history 是从 Redis 读出的对话（6-3：摘要 + 最近几轮原文，含工具调用和结果），最后一条是这次的问题；
+// by 是当前登录的人，工具都用它查数据。
+// 返回这一次新产生的消息（模型的回答、工具结果），调用方把它们存回 Redis；出错时也返回已经产生的部分。
+func (a *Agent) Run(ctx context.Context, by service.Caller, history []llm.Message, emit func(Event)) ([]llm.Message, error) {
 	msgs := append([]llm.Message{{Role: "system", Content: systemPrompt}}, history...)
+	var out []llm.Message // 这次新产生的，不含给模型的临时提示
 
 	for step := 1; step <= a.maxSteps; step++ {
 		start := time.Now()
@@ -56,14 +62,15 @@ func (a *Agent) Run(ctx context.Context, by service.Caller, history []llm.Messag
 		}
 		ans, usage, err := a.chat(ctx, msgs, tools, emit)
 		if err != nil {
-			return err
+			return out, err
 		}
 		slog.InfoContext(ctx, "agent step", "step", step, "tool_calls", len(ans.ToolCalls),
 			"prompt_tokens", usage.PromptTokens, "completion_tokens", usage.CompletionTokens, "ms", time.Since(start).Milliseconds())
 
 		msgs = append(msgs, ans) // 模型这一轮的回答（含 tool_calls）进历史，下一轮它才知道自己做过什么
+		out = append(out, ans)
 		if len(ans.ToolCalls) == 0 {
-			return nil // 没要工具：这就是最终回答，循环结束
+			return out, nil // 没要工具：这就是最终回答，循环结束
 		}
 		for _, tc := range ans.ToolCalls { // 一轮里模型可能同时要好几个工具
 			emit(Event{Type: "tool_call", Tool: tc.Function.Name, Args: tc.Function.Arguments})
@@ -73,10 +80,12 @@ func (a *Agent) Run(ctx context.Context, by service.Caller, history []llm.Messag
 			if a.tools.NeedsConfirm(tc.Function.Name) && !isErr(result) {
 				emit(Event{Type: "draft", Tool: tc.Function.Name, Text: result}) // 第 6 章：完整草稿给页面画确认卡片
 			}
-			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
+			toolMsg := llm.Message{Role: "tool", ToolCallID: tc.ID, Content: result}
+			msgs = append(msgs, toolMsg)
+			out = append(out, toolMsg)
 		}
 	}
-	return ErrTooManySteps
+	return out, ErrTooManySteps
 }
 
 // chat 调一次模型，失败了值得重试就再试一次（第 7 章）。

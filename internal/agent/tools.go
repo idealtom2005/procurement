@@ -10,6 +10,7 @@ import (
 
 	"procurement/internal/llm"
 	"procurement/internal/model"
+	"procurement/internal/rag"
 	"procurement/internal/service"
 )
 
@@ -34,11 +35,16 @@ type Deps struct {
 	Materials *service.MaterialService
 	Quotes    *service.QuoteService
 	PRs       *service.PRService
+	Policy    *rag.Retriever // 6-3 制度检索；nil 表示没配向量模型，不提供 search_policy
 }
 
 func NewTools(d Deps) *Tools {
 	t := &Tools{byName: map[string]Tool{}}
-	for _, tool := range []Tool{searchMaterials(d), priceHistory(d), listRequests(d), draftRequest(d)} {
+	list := []Tool{searchMaterials(d), priceHistory(d), listRequests(d), draftRequest(d)}
+	if d.Policy != nil {
+		list = append(list, searchPolicy(d))
+	}
+	for _, tool := range list {
 		t.byName[tool.Def.Function.Name] = tool
 		t.defs = append(t.defs, tool.Def)
 	}
@@ -255,6 +261,43 @@ func draftRequest(d Deps) Tool {
 			for _, it := range items {
 				out.Items = append(out.Items, line{it.MaterialID, it.MaterialName, it.Quantity, it.EstPrice.StringFixed(2), it.Amount.StringFixed(2)})
 			}
+			return out, nil
+		},
+	}
+}
+
+// ---- 工具 5（6-3 第 8 章）：查采购制度。混合检索出最相关的 3 条，带出处交给模型 ----
+
+func searchPolicy(d Deps) Tool {
+	return Tool{
+		Def: def("search_policy",
+			"检索公司《采购管理制度》，返回最相关的 3 条条款原文和出处。用户问审批权限、比价规则、紧急采购、收货付款、礼品廉洁等"+
+				"\"公司规定是什么\"的问题时调用。query 要改写成制度里的说法再查（例如用户说\"金额大的单子谁来批\"，"+
+				"query 写\"采购申请金额较大时的审批权限和审批人\"）；用户提到条号就带上，如\"第二十条\"。",
+			`{"type":"object","properties":{"query":{"type":"string","description":"用制度里的说法写的检索词"}},"required":["query"]}`),
+		Run: func(ctx context.Context, by service.Caller, args json.RawMessage) (any, error) {
+			var in struct {
+				Query string `json:"query"`
+			}
+			if err := json.Unmarshal(args, &in); err != nil || in.Query == "" {
+				return nil, fmt.Errorf("参数要有 query（字符串）")
+			}
+			hits, err := d.Policy.Search(ctx, in.Query, 3)
+			if err != nil {
+				return nil, fmt.Errorf("制度检索暂时不可用")
+			}
+			type item struct {
+				Source string `json:"source"` // 《采购管理制度》第十条：回答时照抄这个出处
+				Text   string `json:"text"`
+			}
+			out := make([]item, len(hits))
+			var hitLog []string
+			for i, h := range hits {
+				out[i] = item{Source: h.Source(), Text: h.Text}
+				hitLog = append(hitLog, fmt.Sprintf("%s%v", h.Article, h.Ranks))
+			}
+			// 每次命中了哪几条、各在哪一路排第几（关键字/向量/条号）都进日志：答错时先看这里，分清是检索还是生成的问题
+			slog.InfoContext(ctx, "policy search", "query", in.Query, "hits", hitLog)
 			return out, nil
 		},
 	}

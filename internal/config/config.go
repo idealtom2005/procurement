@@ -20,6 +20,27 @@ type Config struct {
 	ES     ESConfig     `yaml:"es"`
 	Auth   AuthConfig   `yaml:"auth"`
 	LLM    LLMConfig    `yaml:"llm"`
+	Memory MemoryConfig `yaml:"memory"`
+	RAG    RAGConfig    `yaml:"rag"`
+}
+
+// RAGConfig 6-3 加的：采购制度问答。制度切块、向量化后存进 ES 的 Index；EmbedAPIKey 为空就不提供查制度的工具。
+type RAGConfig struct {
+	PolicyFile   string `yaml:"policy_file"`    // 制度文档
+	Index        string `yaml:"index"`          // ES 索引名
+	MaxRunes     int    `yaml:"max_runes"`      // 切分时一块最多多少字（第 4 章）
+	EmbedBaseURL string `yaml:"embed_base_url"` // 向量模型接口（火山方舟）
+	EmbedModel   string `yaml:"embed_model"`    // 环境变量 EMBED_MODEL 优先
+	Dims         int    `yaml:"dims"`           // 向量维度，建索引和提问必须一样
+	// EmbedAPIKey 只从环境变量 EMBED_API_KEY 读
+	EmbedAPIKey string `yaml:"-"`
+}
+
+// MemoryConfig 6-3 加的：助手的对话存在 Redis，太长了把旧的压成摘要。
+type MemoryConfig struct {
+	TTL       time.Duration `yaml:"ttl"`        // 对话多久没动就删
+	MaxChars  int           `yaml:"max_chars"`  // 存的消息超过这么多字就压缩
+	KeepTurns int           `yaml:"keep_turns"` // 压缩时原样留下最近几轮
 }
 
 // LLMConfig 6-2 加的：采购助手调的大模型（OpenAI 兼容接口）。APIKey 为空助手就不可用，其他功能不受影响。
@@ -86,11 +107,14 @@ func defaults() Config {
 			ConnMaxLifetime: time.Hour,
 			SlowThreshold:   200 * time.Millisecond,
 		},
-		Redis: RedisConfig{Addr: "127.0.0.1:6380", TTL: 10 * time.Minute, NullTTL: time.Minute},
-		Kafka: KafkaConfig{Group: "po-generator"},
-		ES:    ESConfig{Index: "material", Group: "es-sync"},
-		Auth:  AuthConfig{TokenTTL: 2 * time.Hour},
-		LLM:   LLMConfig{BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", MaxSteps: 6},
+		Redis:  RedisConfig{Addr: "127.0.0.1:6380", TTL: 10 * time.Minute, NullTTL: time.Minute},
+		Kafka:  KafkaConfig{Group: "po-generator"},
+		ES:     ESConfig{Index: "material", Group: "es-sync"},
+		Auth:   AuthConfig{TokenTTL: 2 * time.Hour},
+		LLM:    LLMConfig{BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", MaxSteps: 6},
+		Memory: MemoryConfig{TTL: 7 * 24 * time.Hour, MaxChars: 6000, KeepTurns: 3},
+		RAG: RAGConfig{PolicyFile: "docs/policy/procurement_policy.md", Index: "policy_chunk", MaxRunes: 150,
+			EmbedBaseURL: "https://ark.cn-beijing.volces.com/api/v3", EmbedModel: "doubao-embedding-vision-251215", Dims: 1024},
 	}
 }
 
@@ -134,6 +158,10 @@ func overrideFromEnv(cfg *Config) {
 		cfg.Log.Level = v
 	}
 	cfg.LLM.APIKey = os.Getenv("LLM_API_KEY")
+	cfg.RAG.EmbedAPIKey = os.Getenv("EMBED_API_KEY")
+	if v := os.Getenv("EMBED_MODEL"); v != "" {
+		cfg.RAG.EmbedModel = v
+	}
 	cfg.Auth.Secret = os.Getenv("JWT_SECRET")
 	// 本地开发没设 JWT_SECRET 时用固定的开发密钥，省得每次都设；release 模式不给默认值，validate 会报错
 	if cfg.Auth.Secret == "" && cfg.Server.Mode != "release" {

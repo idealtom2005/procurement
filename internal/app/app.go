@@ -1,4 +1,3 @@
-
 // Package app 把各层组装成一个 HTTP 处理器。server 和 demo 都调它，保证演示跑的就是真实的那套路由和中间件。
 package app
 
@@ -6,6 +5,8 @@ import (
 	"context"
 	"procurement/internal/agent"
 	"procurement/internal/llm"
+	"procurement/internal/memory"
+	"procurement/internal/rag"
 	"strconv"
 	"time"
 
@@ -100,10 +101,20 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 	quoteSvc := service.NewQuoteService(quoteRepo, userRepo, materialRepo)
 	// 采购助手（6-2）：工具直接复用上面的 service；没配 key 就是 nil，接口返回 503
 	var assistant *agent.Agent
+	llmClient := llm.New(cfg.LLM.BaseURL, cfg.LLM.APIKey, cfg.LLM.Model)
 	if cfg.LLM.APIKey != "" {
-		tools := agent.NewTools(agent.Deps{Materials: materialSvc, Quotes: quoteSvc, PRs: prSvc})
-		assistant = agent.New(llm.New(cfg.LLM.BaseURL, cfg.LLM.APIKey, cfg.LLM.Model), tools, cfg.LLM.MaxSteps)
+		deps := agent.Deps{Materials: materialSvc, Quotes: quoteSvc, PRs: prSvc}
+		// 6-3：配了向量模型的 key 和 ES，才提供查制度的工具（索引用 go run ./cmd/ragindex 建）
+		if cfg.RAG.EmbedAPIKey != "" && cfg.ES.Addr != "" {
+			emb := rag.NewEmbedder(cfg.RAG.EmbedBaseURL, cfg.RAG.EmbedAPIKey, cfg.RAG.EmbedModel, cfg.RAG.Dims)
+			deps.Policy = rag.NewRetriever(rag.NewStore(cfg.ES.Addr, cfg.RAG.Index, cfg.RAG.Dims), emb)
+		}
+		tools := agent.NewTools(deps)
+		assistant = agent.New(llmClient, tools, cfg.LLM.MaxSteps)
 	}
+	// 6-3：助手的记忆。对话用的 Redis 和缓存是同一个（超时设得短，记忆读失败就直接报错，不影响别的功能）
+	convStore := memory.NewStore(rdb, cfg.Memory.TTL)
+	compactor := memory.NewCompactor(llmClient, cfg.Memory.MaxChars, cfg.Memory.KeepTurns)
 
 	// 幂等键留 24 小时：覆盖连点、网络重试、用户隔天刷新页面再点
 	idem := middleware.Idempotent(rdb, 24*time.Hour)
@@ -118,7 +129,7 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 		User:      handler.NewUserHandler(service.NewUserService(userRepo)),
 		Dashboard: handler.NewDashboardHandler(service.NewDashboardService(repository.NewDashboardRepository(gdb))),
 		Quote:     handler.NewQuoteHandler(quoteSvc),
-		Assistant: handler.NewAssistantHandler(assistant),
+		Assistant: handler.NewAssistantHandler(assistant, convStore, compactor),
 	})
 }
 

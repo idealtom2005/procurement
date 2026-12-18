@@ -25,6 +25,8 @@ export default function AssistantPanel() {
   const [turns, setTurns] = useState<Turn[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  // 6-3：对话存在服务端 Redis，前端只记对话 ID；点"新对话"换一个 ID，旧的 7 天后自动删
+  const [convId, setConvId] = useState(() => crypto.randomUUID())
   const bottom = useRef<HTMLDivElement>(null)
 
   // 改最后一条（正在生成的助手回答）
@@ -75,11 +77,6 @@ export default function AssistantPanel() {
   const send = async () => {
     const q = input.trim()
     if (!q || busy) return
-    // 历史只带文字（user / assistant），最近 10 轮；工具的中间过程不带（6-3 再做记忆）
-    const history = [...turns, { role: 'user' as const, content: q }]
-      .filter((t) => t.content)
-      .slice(-20)
-      .map(({ role, content }) => ({ role, content }))
     setTurns((ts) => [...ts, { role: 'user', content: q }, { role: 'assistant', content: '', steps: [] }])
     setInput('')
     setBusy(true)
@@ -87,7 +84,7 @@ export default function AssistantPanel() {
       const resp = await fetch('/api/v1/assistant/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() },
-        body: JSON.stringify({ messages: history }),
+        body: JSON.stringify({ conversation_id: convId, message: q }), // 历史由后端从 Redis 读（6-3）
       })
       if (!resp.ok || !resp.body) {
         const j = await resp.json().catch(() => ({ msg: String(resp.status) }))
@@ -114,7 +111,19 @@ export default function AssistantPanel() {
 
   return (
     <Layout.Sider width={340} theme="light" style={{ borderLeft: '1px solid #eee', padding: 16 }}>
-      <Typography.Title level={5}>采购助手</Typography.Title>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Typography.Title level={5} style={{ margin: 0 }}>采购助手</Typography.Title>
+        <Button
+          size="small"
+          disabled={busy}
+          onClick={() => {
+            setConvId(crypto.randomUUID())
+            setTurns([])
+          }}
+        >
+          新对话
+        </Button>
+      </div>
       <div style={{ height: 'calc(100vh - 230px)', overflowY: 'auto', fontSize: 13 }}>
         {turns.length === 0 && (
           <p style={{ color: '#888' }}>可以问："显示器现在各家报价平均多少？" "帮我采购 20 台 27 寸显示器，预算 3 万"</p>

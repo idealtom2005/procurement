@@ -44,3 +44,18 @@ llm:
   base_url: "https://api.deepseek.com"
   model: deepseek-flash
   max_steps: 6             # Agent 循环最多转几轮：防止模型一直调工具停不下来
+
+memory:
+  # 6-3 助手的记忆：对话存 Redis（key assistant:conv:{用户ID}:{对话ID}），太长了把旧的压成摘要
+  ttl: 168h                # 对话 7 天没动就删
+  max_chars: 6000          # 存的消息超过这么多字（约等于 token）就压缩
+  keep_turns: 3            # 压缩时原样留下最近 3 轮，更早的变成摘要
+
+rag:
+  # 6-3 采购制度问答：制度切块 → 向量化 → 存 ES；提问时混合检索。key 只从环境变量 EMBED_API_KEY 读
+  policy_file: docs/policy/procurement_policy.md
+  index: policy_chunk
+  max_runes: 150           # 一块最多 150 字（按条切，超了按行打包、重叠一行）
+  embed_base_url: "https://ark.cn-beijing.volces.com/api/v3"
+  embed_model: doubao-embedding-vision-251215   # 环境变量 EMBED_MODEL 优先
+  dims: 1024               # 向量维度：建索引和提问必须一样

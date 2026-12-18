@@ -72,7 +72,7 @@ func main() {
 	defer cancel()
 	t0 := time.Now()
 	fmt.Println("问：", q)
-	err = a.Run(ctx, by, []llm.Message{{Role: "user", Content: q}}, func(e agent.Event) {
+	_, err = a.Run(ctx, by, []llm.Message{{Role: "user", Content: q}}, func(e agent.Event) {
 		switch e.Type {
 		case "delta":
 			fmt.Print(e.Text)
