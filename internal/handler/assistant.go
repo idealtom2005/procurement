@@ -75,9 +75,11 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
 	defer cancel()
 	out, err := h.agent.Run(ctx, by, history, emit)
+	errText := ""
 	if err != nil {
 		slog.WarnContext(ctx, "assistant failed", "err", err)
-		emit(agent.Event{Type: "error", Text: userMessage(err)})
+		errText = userMessage(err)
+		emit(agent.Event{Type: "error", Text: errText})
 	}
 	// 这一轮的问题、工具调用和结果、回答都存回去（出错时存已经产生的部分）。
 	// 用 WithoutCancel：用户中途关了页面，已经发生的对话也要存下来
@@ -85,8 +87,40 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 	if err := h.store.Append(save, by.ID, req.ConversationID, append([]llm.Message{userMsg}, out...)...); err != nil {
 		slog.WarnContext(ctx, "assistant save failed", "err", err)
 	}
+	// 给人看的另存一份，历史列表点开时用（不会被压缩成摘要）
+	question := memory.Turn{Role: "user", Content: req.Message}
+	if err := h.store.Record(save, by.ID, req.ConversationID, question, memory.Reply(out, errText)); err != nil {
+		slog.WarnContext(ctx, "assistant record failed", "err", err)
+	}
 	emit(agent.Event{Type: "done"})
 	h.maybeCompact(save, by.ID, req.ConversationID)
+}
+
+// Conversations GET /assistant/conversations：我最近的对话（新的在前），右侧面板的"历史"列表。
+// 只读 Redis，不调模型，没配 LLM_API_KEY 也能看。
+func (h *AssistantHandler) Conversations(c *gin.Context) {
+	list, err := h.store.List(c, caller(c).ID)
+	if err != nil {
+		fail(c, apperr.Unavailable("读对话列表失败，请稍后再试"))
+		return
+	}
+	ok(c, list)
+}
+
+// History GET /assistant/conversations/:id：一段对话的全部记录，点开历史对话、刷新页面时用。
+// 用户 ID 取自登录 token，拿到别人的对话 ID 也只会读到空的。
+func (h *AssistantHandler) History(c *gin.Context) {
+	cid := c.Param("id")
+	if !convIDRe.MatchString(cid) {
+		fail(c, apperr.BadRequest("对话 ID 是 8～64 位字母数字或横线"))
+		return
+	}
+	turns, err := h.store.History(c, caller(c).ID, cid)
+	if err != nil {
+		fail(c, apperr.Unavailable("读对话记录失败，请稍后再试"))
+		return
+	}
+	ok(c, turns)
 }
 
 // maybeCompact 第 2 章：存的对话超过上限就把旧的压成摘要。放在 done 之后做，用户已经看到回答了，不用等它；

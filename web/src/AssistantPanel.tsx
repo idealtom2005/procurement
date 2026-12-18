@@ -1,7 +1,8 @@
 // 右侧"采购助手"面板（6-2）：问题发到 POST /api/v1/assistant/chat，回答经 SSE 一段一段推回来。
 // 不用浏览器自带的 EventSource：它只能发 GET、不能带 Authorization 头，所以用 fetch 读响应体的流。
-import { Button, Input, Layout, Typography } from 'antd'
-import { useRef, useState } from 'react'
+import { Button, Dropdown, Input, Layout, Typography } from 'antd'
+import dayjs from 'dayjs'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, getToken } from './api'
 
@@ -21,13 +22,50 @@ type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[]; error
 // 后端推来的事件（internal/agent/agent.go 的 Event）
 type Event = { type: 'delta' | 'tool_call' | 'tool_result' | 'draft' | 'done' | 'error'; text?: string; tool?: string; args?: string }
 
+// 历史列表里的一行（后端 internal/memory/history.go 的 Conv）
+type Conv = { id: string; title: string; updated_at: string }
+
+// 当前对话 ID 记在浏览器里：刷新页面还接着这段聊，不会一刷新就"失忆"
+const CONV_KEY = 'assistant_conv'
+
 export default function AssistantPanel() {
   const [turns, setTurns] = useState<Turn[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
-  // 6-3：对话存在服务端 Redis，前端只记对话 ID；点"新对话"换一个 ID，旧的 7 天后自动删
-  const [convId, setConvId] = useState(() => crypto.randomUUID())
+  // 6-3：对话存在服务端 Redis，前端只记对话 ID；点"新对话"换一个 ID，旧的 7 天没动自动删
+  const [convId, setConvId] = useState(() => localStorage.getItem(CONV_KEY) ?? crypto.randomUUID())
+  const [convs, setConvs] = useState<Conv[] | null>(null) // 历史列表，null = 正在读
   const bottom = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    localStorage.setItem(CONV_KEY, convId)
+  }, [convId])
+
+  // 打开一段对话：换成它的 ID，从后端读回记录画出来。之后再发的话，后端接着这段对话的记忆往下聊
+  const openConv = async (id: string) => {
+    setConvId(id)
+    setTurns([])
+    setBusy(true)
+    try {
+      setTurns(await api<Turn[]>('GET', `/assistant/conversations/${id}`))
+    } catch {
+      // api() 已经弹了错误提示
+    } finally {
+      setBusy(false)
+    }
+    setTimeout(() => bottom.current?.scrollIntoView({ block: 'end' }))
+  }
+
+  // 刷新页面：打开上次那段对话
+  useEffect(() => {
+    openConv(convId)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 点"历史"时才去读列表，保证是最新的
+  const loadConvs = () => {
+    setConvs(null)
+    api<Conv[]>('GET', '/assistant/conversations').then(setConvs, () => setConvs([]))
+  }
 
   // 改最后一条（正在生成的助手回答）
   const patchLast = (f: (t: Turn) => Turn) =>
@@ -113,16 +151,47 @@ export default function AssistantPanel() {
     <Layout.Sider width={340} theme="light" style={{ borderLeft: '1px solid #eee', padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Typography.Title level={5} style={{ margin: 0 }}>采购助手</Typography.Title>
-        <Button
-          size="small"
-          disabled={busy}
-          onClick={() => {
-            setConvId(crypto.randomUUID())
-            setTurns([])
-          }}
-        >
-          新对话
-        </Button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Dropdown
+            trigger={['click']}
+            placement="bottomRight" // 面板在最右边，菜单往左展开，不然会伸出窗口
+            disabled={busy}
+            onOpenChange={(open) => open && loadConvs()}
+            menu={{
+              selectedKeys: [convId],
+              onClick: ({ key }) => {
+                if (key !== convId) openConv(key)
+              },
+              style: { maxHeight: 400, overflowY: 'auto' },
+              items:
+                convs === null
+                  ? [{ key: 'loading', label: '读取中…', disabled: true }]
+                  : convs.length === 0
+                    ? [{ key: 'none', label: '还没有历史对话', disabled: true }]
+                    : convs.map((c) => ({
+                        key: c.id,
+                        label: (
+                          <div style={{ width: 240 }}>
+                            <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.title || '（没有标题）'}</div>
+                            <div style={{ color: '#888', fontSize: 12 }}>{dayjs(c.updated_at).format('MM-DD HH:mm')}</div>
+                          </div>
+                        ),
+                      })),
+            }}
+          >
+            <Button size="small">历史</Button>
+          </Dropdown>
+          <Button
+            size="small"
+            disabled={busy}
+            onClick={() => {
+              setConvId(crypto.randomUUID())
+              setTurns([])
+            }}
+          >
+            新对话
+          </Button>
+        </div>
       </div>
       <div style={{ height: 'calc(100vh - 230px)', overflowY: 'auto', fontSize: 13 }}>
         {turns.length === 0 && (

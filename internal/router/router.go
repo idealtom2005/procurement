@@ -100,6 +100,8 @@ func New(mode string, secret []byte, idem gin.HandlerFunc, h Handlers) *gin.Engi
 
 	// 采购助手（6-2）：只要登录就能用；能查到什么，由工具按当前用户的权限决定
 	authed.POST("/assistant/chat", h.Assistant.Chat)
+	authed.GET("/assistant/conversations", h.Assistant.Conversations) // 历史会话列表
+	authed.GET("/assistant/conversations/:id", h.Assistant.History)   // 点开一段历史对话
 
 	return r
 }
