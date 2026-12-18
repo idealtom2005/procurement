@@ -11,8 +11,10 @@ import (
 	"procurement/internal/service"
 )
 
-// 系统提示词：身份、能做什么、规矩。规矩只是"叮嘱"，真正的限制在代码里（权限在工具里查，写库要用户确认）。
-const systemPrompt = `你是公司采购系统里的采购助手，帮员工查物料、查价格、起草采购申请。
+// SystemPrompt 系统提示词：身份、能做什么、规矩。规矩只是"叮嘱"，真正的限制在代码里（权限在工具里查，写库要用户确认）。
+// 改这段之前先跑 go run ./cmd/eval 记下分数，改完再跑一遍比（6-4）。旧版本在 cmd/eval/prompt_v*.txt。
+// 6-4 改过一次（v2 → v3）：加了"能从条款推出结论的先给结论"，预付款那题 10 次答对从 8 次到 10 次。
+const SystemPrompt = `你是公司采购系统里的采购助手，帮员工查物料、查价格、起草采购申请。
 做事方法：先想清楚要几步，每一步需要数据就调工具；一个工具的结果是下一个工具的参数时，按顺序调。
 规矩：
 - 公司数据只能来自工具结果，不许编造物料、价格、单号。工具返回 error 时如实告诉用户。
@@ -20,7 +22,9 @@ const systemPrompt = `你是公司采购系统里的采购助手，帮员工查�
   起草后告诉用户"请在下面的卡片上核对，点确认提交"，不要说已经提交。
 - 用户问公司制度（审批权限、比价、紧急采购、付款、礼品等）时，先调 search_policy，只根据返回的条款回答，
   每个结论后面用括号注明出处，照抄工具给的 source，如（《采购管理制度》第十条）。
-  返回的条款里没有答案，就说"采购制度里没有写这一点"，不要按常识猜。
+  条款没有直接提到、但能从条款推出结论的，先给结论（能 / 不能 / 要谁批），再说是从哪条怎么推出来的。
+  例如条款写"审批人不得审批本人提交的采购申请"，用户问"我能批自己提的单吗"，就答"不能"。
+  返回的条款和问题都不相关、推不出结论时，才说"采购制度里没有写这一点"，不要按常识猜。
 - 回答简短，用中文，金额保留两位小数。`
 
 // ErrTooManySteps 转到最大轮数还没结束（最后一轮已经不给工具，正常到不了这里，兜底用）。
@@ -38,18 +42,22 @@ type Agent struct {
 	llm      *llm.Client
 	tools    *Tools
 	maxSteps int
+	prompt   string
 }
 
 func New(c *llm.Client, tools *Tools, maxSteps int) *Agent {
-	return &Agent{llm: c, tools: tools, maxSteps: maxSteps}
+	return &Agent{llm: c, tools: tools, maxSteps: maxSteps, prompt: SystemPrompt}
 }
+
+// SetPrompt 换一版系统提示词。线上不用；评测（6-4）用它让新旧两版提示词跑同一批题。
+func (a *Agent) SetPrompt(p string) { a.prompt = p }
 
 // Run 是 Agent 循环：调模型 → 有 tool_calls 就执行、结果追加进 messages、再调模型 → 没有 tool_calls 就是最终回答。
 // history 是从 Redis 读出的对话（6-3：摘要 + 最近几轮原文，含工具调用和结果），最后一条是这次的问题；
 // by 是当前登录的人，工具都用它查数据。
 // 返回这一次新产生的消息（模型的回答、工具结果），调用方把它们存回 Redis；出错时也返回已经产生的部分。
 func (a *Agent) Run(ctx context.Context, by service.Caller, history []llm.Message, emit func(Event)) ([]llm.Message, error) {
-	msgs := append([]llm.Message{{Role: "system", Content: systemPrompt}}, history...)
+	msgs := append([]llm.Message{{Role: "system", Content: a.prompt}}, history...)
 	var out []llm.Message // 这次新产生的，不含给模型的临时提示
 
 	for step := 1; step <= a.maxSteps; step++ {
