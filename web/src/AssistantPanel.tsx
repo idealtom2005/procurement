@@ -1,6 +1,6 @@
 // 右侧"采购助手"面板（6-2）：问题发到 POST /api/v1/assistant/chat，回答经 SSE 一段一段推回来。
 // 不用浏览器自带的 EventSource：它只能发 GET、不能带 Authorization 头，所以用 fetch 读响应体的流。
-import { Button, Dropdown, Input, Layout, Typography } from 'antd'
+import { Button, Dropdown, Input, Layout, Select, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -17,7 +17,7 @@ type Draft = {
   prId?: number
   prNo?: string
 }
-type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[]; error?: string; draft?: Draft }
+type Turn = { role: 'user' | 'assistant'; content: string; steps?: Step[]; error?: string; draft?: Draft; model?: string }
 
 // 后端推来的事件（internal/agent/agent.go 的 Event）
 type Event = { type: 'delta' | 'tool_call' | 'tool_result' | 'draft' | 'done' | 'error'; text?: string; tool?: string; args?: string }
@@ -27,6 +27,7 @@ type Conv = { id: string; title: string; updated_at: string }
 
 // 当前对话 ID 记在浏览器里：刷新页面还接着这段聊，不会一刷新就"失忆"
 const CONV_KEY = 'assistant_conv'
+const MODEL_KEY = 'assistant_model' // 上次选的模型
 
 export default function AssistantPanel() {
   const [turns, setTurns] = useState<Turn[]>([])
@@ -35,11 +36,25 @@ export default function AssistantPanel() {
   // 6-3：对话存在服务端 Redis，前端只记对话 ID；点"新对话"换一个 ID，旧的 7 天没动自动删
   const [convId, setConvId] = useState(() => localStorage.getItem(CONV_KEY) ?? crypto.randomUUID())
   const [convs, setConvs] = useState<Conv[] | null>(null) // 历史列表，null = 正在读
+  const [models, setModels] = useState<string[]>([])
+  const [model, setModel] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     localStorage.setItem(CONV_KEY, convId)
   }, [convId])
+
+  // 能选哪些模型由后端问 AI 网关；上次选的还在就接着用，不在了（被停用）就回到默认的
+  useEffect(() => {
+    api<{ default: string; models: string[] }>('GET', '/assistant/models').then(
+      (r) => {
+        const saved = localStorage.getItem(MODEL_KEY) ?? ''
+        setModels(r.models)
+        setModel(r.models.includes(saved) ? saved : r.default)
+      },
+      () => {}, // api() 已经弹了错误提示；不选模型也能发，后端用默认的
+    )
+  }, [])
 
   // 打开一段对话：换成它的 ID，从后端读回记录画出来。之后再发的话，后端接着这段对话的记忆往下聊
   const openConv = async (id: string) => {
@@ -115,14 +130,14 @@ export default function AssistantPanel() {
   const send = async () => {
     const q = input.trim()
     if (!q || busy) return
-    setTurns((ts) => [...ts, { role: 'user', content: q }, { role: 'assistant', content: '', steps: [] }])
+    setTurns((ts) => [...ts, { role: 'user', content: q }, { role: 'assistant', content: '', steps: [], model }])
     setInput('')
     setBusy(true)
     try {
       const resp = await fetch('/api/v1/assistant/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() },
-        body: JSON.stringify({ conversation_id: convId, message: q }), // 历史由后端从 Redis 读（6-3）
+        body: JSON.stringify({ conversation_id: convId, message: q, model }), // 历史由后端从 Redis 读（6-3）
       })
       if (!resp.ok || !resp.body) {
         const j = await resp.json().catch(() => ({ msg: String(resp.status) }))
@@ -193,7 +208,7 @@ export default function AssistantPanel() {
           </Button>
         </div>
       </div>
-      <div style={{ height: 'calc(100vh - 230px)', overflowY: 'auto', fontSize: 13 }}>
+      <div style={{ height: 'calc(100vh - 270px)', overflowY: 'auto', fontSize: 13 }}>
         {turns.length === 0 && (
           <p style={{ color: '#888' }}>可以问："显示器现在各家报价平均多少？" "帮我采购 20 台 27 寸显示器，预算 3 万"</p>
         )}
@@ -209,12 +224,25 @@ export default function AssistantPanel() {
               ))}
               <div style={{ whiteSpace: 'pre-wrap' }}>{t.content || (busy && i === turns.length - 1 ? '思考中…' : '')}</div>
               {t.draft && <DraftCard d={t.draft} onConfirm={() => confirm(i, t.draft!)} onCancel={() => patchDraft(i, { state: 'cancelled' })} />}
+              {t.model && t.content && <div style={{ color: '#aaa', fontSize: 12 }}>{t.model}</div>}
               {t.error && <div style={{ color: '#cf1322' }}>{t.error}</div>}
             </div>
           ),
         )}
         <div ref={bottom} />
       </div>
+      <Select
+        size="small"
+        style={{ width: '100%', marginBottom: 8 }}
+        value={model || undefined}
+        placeholder="默认模型"
+        disabled={busy}
+        options={models.map((m) => ({ value: m, label: m }))}
+        onChange={(m) => {
+          setModel(m)
+          localStorage.setItem(MODEL_KEY, m)
+        }}
+      />
       <Input.TextArea
         value={input}
         onChange={(e) => setInput(e.target.value)}

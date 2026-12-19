@@ -21,6 +21,7 @@ import (
 // AssistantHandler 采购助手（6-2）：POST /assistant/chat，回答用 SSE 一段一段推回去。
 // 6-3：对话存在服务端 Redis（memory.Store），前端只传对话 ID 和这一句话；太长了压成摘要（memory.Compactor）。
 type AssistantHandler struct {
+	llm     *llm.Client
 	agent   *agent.Agent // nil 表示没配 LLM_API_KEY
 	store   *memory.Store
 	compact *memory.Compactor
@@ -32,14 +33,17 @@ type userGetter interface {
 	GetByID(ctx context.Context, id uint64) (*model.User, error)
 }
 
-func NewAssistantHandler(a *agent.Agent, s *memory.Store, c *memory.Compactor, u userGetter) *AssistantHandler {
-	return &AssistantHandler{agent: a, store: s, compact: c, users: u}
+func NewAssistantHandler(l *llm.Client, a *agent.Agent, s *memory.Store, c *memory.Compactor, u userGetter) *AssistantHandler {
+	return &AssistantHandler{llm: l, agent: a, store: s, compact: c, users: u}
 }
 
 type chatReq struct {
 	ConversationID string `json:"conversation_id" binding:"required"` // 前端开新对话时生成（UUID）
 	Message        string `json:"message" binding:"required"`
+	Model          string `json:"model"` // 用哪个模型，不填用默认的；能不能用由网关判断
 }
+
+var modelRe = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,64}$`)
 
 var convIDRe = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
 
@@ -55,6 +59,10 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 	// 对话 ID 要拼进 Redis 的 key，只收字母数字和横线；一句话不超过 2000 字（token 就是钱）
 	if !convIDRe.MatchString(req.ConversationID) || len([]rune(req.Message)) > 2000 {
 		fail(c, apperr.BadRequest("conversation_id 是 8～64 位字母数字或横线，message 不超过 2000 字"))
+		return
+	}
+	if req.Model != "" && !modelRe.MatchString(req.Model) {
+		fail(c, apperr.BadRequest("模型名不对"))
 		return
 	}
 	by := caller(c)
@@ -86,6 +94,7 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 	// 整次对话最多 90 秒；用户关掉页面时 c.Request.Context() 会被取消，调模型的请求也跟着停
 	ctx, cancel := context.WithTimeout(llm.WithUser(c.Request.Context(), user.Username), 90*time.Second)
 	defer cancel()
+	ctx = llm.WithModel(ctx, req.Model)
 	out, err := h.agent.Run(ctx, by, history, emit)
 	errText := ""
 	if err != nil {
@@ -106,6 +115,21 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 	}
 	emit(agent.Event{Type: "done"})
 	h.maybeCompact(save, by.ID, req.ConversationID)
+}
+
+// Models GET /assistant/models：对话框里能选哪些模型，default 是没选时用的。
+func (h *AssistantHandler) Models(c *gin.Context) {
+	if h.agent == nil {
+		ok(c, gin.H{"default": "", "models": []string{}})
+		return
+	}
+	def, models, err := h.llm.Models(c.Request.Context())
+	if err != nil {
+		slog.WarnContext(c, "assistant models failed", "err", err)
+		fail(c, apperr.Unavailable("读模型列表失败，AI 网关可能没启动"))
+		return
+	}
+	ok(c, gin.H{"default": def, "models": models})
 }
 
 // Conversations GET /assistant/conversations：我最近的对话（新的在前），右侧面板的"历史"列表。
@@ -168,7 +192,9 @@ func userMessage(err error) string {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "超过 90 秒还没办完，先停下了。可以把问题说得具体一些再试。"
 	case errors.As(err, &se) && se.QuotaExceeded():
-		return "你的 AI 助手额度用完了，需要更多请联系管理员。"
+		return "你在这个模型上的额度用完了。可以换另一家的模型，或者联系管理员。"
+	case errors.As(err, &se) && se.Code == 404:
+		return "这个模型现在不能用，请换一个。"
 	case errors.As(err, &se) && (se.Code == 401 || se.Code == 403):
 		return "助手的大模型配置有误，请联系管理员。"
 	case errors.Is(err, agent.ErrTooManySteps):

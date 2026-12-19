@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -55,5 +56,37 @@ func TestGateway(t *testing.T) {
 	}
 	if (&StatusError{Code: 403, Body: "forbidden"}).QuotaExceeded() {
 		t.Error("别的 403 不该算额度用完")
+	}
+}
+
+// 换模型：请求里用选的模型；思考过程只带回给写它的那个模型，自用的 model 字段不发出去。
+func TestSwitchModel(t *testing.T) {
+	var got struct {
+		Model    string           `json:"model"`
+		Messages []map[string]any `json:"messages"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Messages = nil
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"想一\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"reasoning_content\":\"想\",\"content\":\"好\"}}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "k", "a")
+	history := []Message{
+		{Role: "assistant", Content: "1", ReasoningContent: "a 的思考", Model: "a"},
+		{Role: "assistant", Content: "2", ReasoningContent: "b 的思考", Model: "b"},
+	}
+	ans, _, err := c.ChatStream(WithModel(context.Background(), "b"), history, nil, func(string) {})
+	if err != nil || ans.Content != "好" || ans.ReasoningContent != "想一想" || ans.Model != "b" {
+		t.Errorf("回答不对：%+v %v", ans, err)
+	}
+	if got.Model != "b" || got.Messages[0]["reasoning_content"] != nil || got.Messages[1]["reasoning_content"] != "b 的思考" {
+		t.Errorf("发出去的不对：%+v", got)
+	}
+	if _, has := got.Messages[0]["model"]; has || history[0].ReasoningContent == "" {
+		t.Error("自用字段发出去了，或者改动了原来的历史")
+	}
+	if _, _, err := c.ChatStream(context.Background(), history, nil, func(string) {}); err != nil || got.Model != "a" {
+		t.Errorf("没选时应该用默认模型，用了 %q %v", got.Model, err)
 	}
 }

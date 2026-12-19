@@ -27,6 +27,7 @@ type Turn struct {
 	Content string `json:"content"`
 	Steps   []Step `json:"steps,omitempty"` // 助手这一轮调了哪些工具
 	Error   string `json:"error,omitempty"`
+	Model   string `json:"model,omitempty"` // 这条是哪个模型答的
 }
 
 type Step struct {
@@ -58,6 +59,7 @@ func Reply(out []llm.Message, errText string) Turn {
 		switch m.Role {
 		case "assistant":
 			t.Content += m.Content
+			t.Model = m.Model
 			for _, tc := range m.ToolCalls {
 				at[tc.ID] = len(t.Steps)
 				t.Steps = append(t.Steps, Step{Tool: tc.Function.Name, Args: tc.Function.Arguments})

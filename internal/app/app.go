@@ -132,7 +132,7 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 		User:      handler.NewUserHandler(service.NewUserService(userRepo)),
 		Dashboard: handler.NewDashboardHandler(service.NewDashboardService(repository.NewDashboardRepository(gdb))),
 		Quote:     handler.NewQuoteHandler(quoteSvc),
-		Assistant: handler.NewAssistantHandler(assistant, convStore, compactor, userRepo),
+		Assistant: handler.NewAssistantHandler(llmClient, assistant, convStore, compactor, userRepo),
 	})
 }
 

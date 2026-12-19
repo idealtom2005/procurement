@@ -22,6 +22,24 @@ type Message struct {
 	Content    string     `json:"content"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`   // assistant：模型想调哪些工具
 	ToolCallID string     `json:"tool_call_id,omitempty"` // tool：这是对哪一次调用的回答
+
+	// 思考型模型的思考过程。Kimi、MiniMax 要求多轮工具调用时原样带回去。Model 记下是哪个模型写的，
+	// 只带回给同一个模型（见 outgoing）；它自己不发给对方，只存在我们的 Redis 里
+	ReasoningContent string `json:"reasoning_content,omitempty"`
+	Model            string `json:"model,omitempty"`
+}
+
+// outgoing 整理要发出去的消息：别的模型写的思考过程去掉，Model 这个自用字段也去掉。不改动传进来的切片。
+func outgoing(msgs []Message, model string) []Message {
+	out := make([]Message, len(msgs))
+	for i, m := range msgs {
+		if m.Model != model {
+			m.ReasoningContent = ""
+		}
+		m.Model = ""
+		out[i] = m
+	}
+	return out
 }
 
 // Tool 是给模型看的"工具说明书"：名字、干什么用、参数（JSON Schema）。模型只看得到说明书，看不到代码。
@@ -95,6 +113,55 @@ func WithUser(ctx context.Context, user string) context.Context {
 	return context.WithValue(ctx, userKey{}, user)
 }
 
+type modelKey struct{}
+
+// WithModel 这次用哪个模型（用户在对话框里选的）；不设就用配置里的默认模型。
+func WithModel(ctx context.Context, model string) context.Context {
+	return context.WithValue(ctx, modelKey{}, model)
+}
+
+func (c *Client) modelFor(ctx context.Context) string {
+	if m, _ := ctx.Value(modelKey{}).(string); m != "" {
+		return m
+	}
+	return c.model
+}
+
+// Models 有哪些模型可以选，第一个返回值是默认的。走网关时问网关（停用的、没填密钥的不会出现）；直连时只有默认那一个。
+func (c *Client) Models(ctx context.Context) (string, []string, error) {
+	if !c.sendUser {
+		return c.model, []string{c.model}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/models", nil)
+	if err != nil {
+		return "", nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, &StatusError{Code: resp.StatusCode}
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", nil, err
+	}
+	ids := make([]string, len(out.Data))
+	for i, d := range out.Data {
+		ids[i] = d.ID
+	}
+	return c.model, ids, nil
+}
+
 // post 发请求，非 200 时把对方的错误信息带回来。Chat 和 ChatStream 共用。
 func (c *Client) post(ctx context.Context, in chatRequest) (*http.Response, error) {
 	body, err := json.Marshal(in)
@@ -152,7 +219,8 @@ func Retryable(err error) bool {
 // Chat 发一次请求，等整段回答生成完再返回。
 // tools 传 nil 就是普通聊天。
 func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (Message, Usage, error) {
-	resp, err := c.post(ctx, chatRequest{Model: c.model, Messages: messages, Tools: tools})
+	model := c.modelFor(ctx)
+	resp, err := c.post(ctx, chatRequest{Model: model, Messages: outgoing(messages, model), Tools: tools})
 	if err != nil {
 		return Message{}, Usage{}, err
 	}
@@ -164,7 +232,9 @@ func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (Me
 	if len(out.Choices) == 0 {
 		return Message{}, Usage{}, fmt.Errorf("大模型没有返回内容")
 	}
-	return out.Choices[0].Message, out.Usage, nil
+	ans := out.Choices[0].Message
+	ans.Model = model
+	return ans, out.Usage, nil
 }
 
 // chunk 是流式响应里的一块：只带"新增的那一点"（delta），不是完整回答。
@@ -190,14 +260,15 @@ type chunk struct {
 // ChatStream 流式调用：对方每生成一小段就推过来，我们每收到一段就调一次 onDelta（比如转给浏览器）。
 // 返回值是拼好的完整回答，和 Chat 一样，方便存进历史。
 func (c *Client) ChatStream(ctx context.Context, messages []Message, tools []Tool, onDelta func(string)) (Message, Usage, error) {
-	resp, err := c.post(ctx, chatRequest{Model: c.model, Messages: messages, Tools: tools, Stream: true,
+	model := c.modelFor(ctx)
+	resp, err := c.post(ctx, chatRequest{Model: model, Messages: outgoing(messages, model), Tools: tools, Stream: true,
 		StreamOptions: &streamOptions{IncludeUsage: true}})
 	if err != nil {
 		return Message{}, Usage{}, err
 	}
 	defer resp.Body.Close()
 
-	var full strings.Builder
+	var full, reasoning strings.Builder
 	var usage Usage
 	var calls []ToolCall
 	// 响应体是 SSE 格式：一行 "data: {json}"，块之间空一行，最后一行 "data: [DONE]"
@@ -222,6 +293,7 @@ func (c *Client) ChatStream(ctx context.Context, messages []Message, tools []Too
 			continue
 		}
 		d := ch.Choices[0].Delta
+		reasoning.WriteString(d.ReasoningContent) // 不推给页面，只留着下一轮带回去
 		if d.Content != "" {
 			full.WriteString(d.Content)
 			onDelta(d.Content)
@@ -241,5 +313,5 @@ func (c *Client) ChatStream(ctx context.Context, messages []Message, tools []Too
 	if err := sc.Err(); err != nil {
 		return Message{}, Usage{}, fmt.Errorf("读流式响应: %w", err) // 网络断了、ctx 取消
 	}
-	return Message{Role: "assistant", Content: full.String(), ToolCalls: calls}, usage, nil
+	return Message{Role: "assistant", Content: full.String(), ToolCalls: calls, ReasoningContent: reasoning.String(), Model: model}, usage, nil
 }
