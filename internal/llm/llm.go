@@ -198,7 +198,19 @@ type StatusError struct {
 
 // QuotaExceeded 网关说这个用户的额度用完了：不是故障，重试也没用。
 func (e *StatusError) QuotaExceeded() bool {
-	return e.Code == http.StatusForbidden && strings.Contains(e.Body, `"quota_exceeded"`)
+	return e.Code == http.StatusForbidden && e.Reason() == "quota_exceeded"
+}
+
+// Reason 取出错误体里的 error.code，AI 网关用它说明是哪一种错（限流、余额不足、密钥不对……）。没有就是空。
+func (e *StatusError) Reason() string {
+	var b struct {
+		Error struct {
+			Code any `json:"code"` // 网关给的是字符串，别家可能给数字或 null
+		} `json:"error"`
+	}
+	_ = json.Unmarshal([]byte(e.Body), &b)
+	s, _ := b.Error.Code.(string)
+	return s
 }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("大模型返回 %d: %s", e.Code, e.Body) }

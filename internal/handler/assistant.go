@@ -195,6 +195,14 @@ func userMessage(err error) string {
 		return "你在这个模型上的额度用完了。可以换另一家的模型，或者联系管理员。"
 	case errors.As(err, &se) && se.Code == 404:
 		return "这个模型现在不能用，请换一个。"
+	case errors.As(err, &se) && se.Code == 429:
+		return "这个模型的服务商限流了（每分钟能调的次数有限），不是你的额度用完。等一分钟再试，或者换一个模型。"
+	case errors.As(err, &se) && se.Reason() == "upstream_balance":
+		return "这个模型的服务商账号余额不足。请换一个模型，并告诉管理员充值。"
+	case errors.As(err, &se) && (se.Reason() == "upstream_auth" || se.Reason() == "provider_not_configured"):
+		return "这个模型的 API 密钥没填或不对。请换一个模型，并告诉管理员。"
+	case errors.As(err, &se) && se.Reason() == "upstream_timeout":
+		return "这个模型太久没有回答。请稍后再试，或者换一个模型。"
 	case errors.As(err, &se) && (se.Code == 401 || se.Code == 403):
 		return "助手的大模型配置有误，请联系管理员。"
 	case errors.Is(err, agent.ErrTooManySteps):
