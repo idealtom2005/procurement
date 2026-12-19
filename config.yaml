@@ -46,8 +46,7 @@ llm:
   max_steps: 6             # Agent 循环最多转几轮：防止模型一直调工具停不下来
 
 price_scan:
-  # 异常成交价扫描：固定直连 DeepSeek，不走 AI 网关。key 用环境变量 LLM_API_KEY
-  base_url: "https://api.deepseek.com"
+  # 异常成交价扫描：地址和密钥跟着上面的 llm 走（配了 AI 网关就走网关），模型固定用 DeepSeek
   model: deepseek-flash
 
 memory:

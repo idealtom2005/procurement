@@ -119,10 +119,11 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 	convStore := memory.NewStore(rdb, cfg.Memory.TTL)
 	compactor := memory.NewCompactor(llmClient, cfg.Memory.MaxChars, cfg.Memory.KeepTurns)
 
-	// 异常成交价扫描：自己一个客户端，固定直连 DeepSeek（上面的 llmClient 可能走网关，用户还能换模型）
-	scanSvc := service.NewPriceScanService(repository.NewPriceScanRepository(gdb), userRepo, nil, rdb)
-	if c := cfg.PriceScan; c.APIKey != "" {
-		scanSvc = service.NewPriceScanService(repository.NewPriceScanRepository(gdb), userRepo, llm.New(c.BaseURL, c.APIKey, c.Model), rdb)
+	// 异常成交价扫描：和助手用同一个客户端（走网关还是直连都一样），模型固定用配置里的 DeepSeek
+	scanRepo := repository.NewPriceScanRepository(gdb)
+	scanSvc := service.NewPriceScanService(scanRepo, userRepo, nil, "", rdb)
+	if cfg.LLM.APIKey != "" {
+		scanSvc = service.NewPriceScanService(scanRepo, userRepo, llmClient, cfg.PriceScan.Model, rdb)
 	}
 
 	// 幂等键留 24 小时：覆盖连点、网络重试、用户隔天刷新页面再点

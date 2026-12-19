@@ -56,12 +56,13 @@ type ScanEvent struct {
 type PriceScanService struct {
 	repo  *repository.PriceScanRepository
 	users *repository.UserRepository
-	judge priceJudge // nil = 没配 LLM_API_KEY
+	judge priceJudge // nil = 没配大模型的密钥
+	model string     // 固定用哪个模型
 	rdb   *redis.Client
 }
 
-func NewPriceScanService(repo *repository.PriceScanRepository, users *repository.UserRepository, judge priceJudge, rdb *redis.Client) *PriceScanService {
-	return &PriceScanService{repo: repo, users: users, judge: judge, rdb: rdb}
+func NewPriceScanService(repo *repository.PriceScanRepository, users *repository.UserRepository, judge priceJudge, model string, rdb *redis.Client) *PriceScanService {
+	return &PriceScanService{repo: repo, users: users, judge: judge, model: model, rdb: rdb}
 }
 
 // PriceScanView 最近一次扫描的结果。
@@ -100,7 +101,11 @@ func (s *PriceScanService) Latest(ctx context.Context) (*PriceScanView, error) {
 // Run 扫一次并存下结果。要等模型调研，通常半分钟到两分钟；emit 把进度推给页面。
 func (s *PriceScanService) Run(ctx context.Context, by Caller, emit func(ScanEvent)) (*PriceScanView, error) {
 	if s.judge == nil {
-		return nil, apperr.Unavailable("没有配置 DeepSeek 的密钥（LLM_API_KEY），不能扫描")
+		return nil, apperr.Unavailable("没有配置大模型，不能扫描")
+	}
+	user, err := s.users.GetByID(ctx, by.ID)
+	if err != nil {
+		return nil, err
 	}
 	// 同一时间只扫一个：两个人同时点，第二个直接提示，不重复花钱。Redis 坏了就不挡（和幂等中间件一样）
 	const lock = "price-scan:lock"
@@ -114,6 +119,7 @@ func (s *PriceScanService) Run(ctx context.Context, by Caller, emit func(ScanEve
 	// 用户中途关了页面也扫完存下来：钱已经花了。总共最多 4 分钟（锁 5 分钟，nginx 也等 5 分钟）
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Minute)
 	defer cancel()
+	ctx = llm.WithModel(llm.WithUser(ctx, user.Username), s.model) // 网关按点扫描的人计 token
 
 	start := time.Now()
 	deals, err := s.repo.Deals(ctx, start.AddDate(0, 0, -scanDays), start, nil)
@@ -309,10 +315,17 @@ func (g suspectGroup) unsure(reason string) []model.PriceAnomaly {
 	return out
 }
 
-// fatal 换个物料再试也一样会失败的错：密钥不对、没余额。
+// fatal 换个物料再试也一样会失败的错：密钥不对、没余额、额度用完、模型停用。
 func fatal(err error) bool {
 	var se *llm.StatusError
-	return errors.As(err, &se) && (se.Code == http.StatusUnauthorized || se.Code == http.StatusPaymentRequired)
+	if !errors.As(err, &se) {
+		return false
+	}
+	switch se.Reason() {
+	case "upstream_balance", "upstream_auth", "provider_not_configured": // 网关说的：它那边的 DeepSeek 账号有问题
+		return true
+	}
+	return slices.Contains([]int{http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound}, se.Code)
 }
 
 // scanError 把 DeepSeek 的报错翻成人话，原文只进日志。
@@ -321,9 +334,15 @@ func scanError(err error) error {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return apperr.Unavailable("DeepSeek 太久没有回答，这次没扫完，请稍后再试")
-	case errors.As(err, &se) && se.Code == http.StatusUnauthorized:
-		return apperr.Unavailable("DeepSeek 的密钥不对，请检查 LLM_API_KEY")
-	case errors.As(err, &se) && se.Code == http.StatusPaymentRequired:
+	case errors.As(err, &se) && se.QuotaExceeded():
+		return apperr.Unavailable("你在 DeepSeek 上的额度用完了，请联系管理员在 AI 网关里调整")
+	case errors.As(err, &se) && se.Code == http.StatusNotFound:
+		return apperr.Unavailable("DeepSeek 模型现在不能用，请到 AI 网关里检查它有没有停用")
+	case errors.As(err, &se) && (se.Reason() == "upstream_auth" || se.Reason() == "provider_not_configured"):
+		return apperr.Unavailable("AI 网关里 DeepSeek 的密钥没填或不对，请到网关页面检查")
+	case errors.As(err, &se) && (se.Code == http.StatusUnauthorized || se.Code == http.StatusForbidden):
+		return apperr.Unavailable("大模型的密钥不对，请联系管理员检查配置")
+	case errors.As(err, &se) && (se.Reason() == "upstream_balance" || se.Code == http.StatusPaymentRequired):
 		return apperr.Unavailable("DeepSeek 账号余额不足，充值后再扫")
 	case errors.As(err, &se) && se.Code == http.StatusTooManyRequests:
 		return apperr.Unavailable("DeepSeek 限流了，等一分钟再试")

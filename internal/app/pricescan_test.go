@@ -23,9 +23,13 @@ func fakeDeepSeek(t *testing.T, status int, calls *atomic.Int32) *httptest.Serve
 			return
 		}
 		var req struct {
+			Model    string                           `json:"model"`
 			Messages []struct{ Role, Content string } `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Model != "deepseek-flash" || r.Header.Get("X-Gateway-User") != "lisi" {
+			t.Errorf("应该固定用 deepseek-flash，并带上点扫描的人：%s %s", req.Model, r.Header.Get("X-Gateway-User"))
+		}
 		var in struct {
 			Suspects []struct {
 				ID         uint64 `json:"id"`
@@ -100,7 +104,7 @@ func TestPriceScan(t *testing.T) {
 		cfg.MySQL.SQLLog = false
 		cfg.Server.Mode = "test"
 		var calls atomic.Int32
-		cfg.PriceScan.BaseURL, cfg.PriceScan.APIKey = fakeDeepSeek(t, status, &calls).URL, "test"
+		cfg.LLM.BaseURL, cfg.LLM.APIKey, cfg.LLM.Gateway = fakeDeepSeek(t, status, &calls).URL, "test", true
 		srv := httptest.NewServer(app.New(cfg, e.gdb))
 		t.Cleanup(srv.Close)
 		e.base = srv.URL + "/api/v1"

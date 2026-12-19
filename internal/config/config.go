@@ -26,11 +26,10 @@ type Config struct {
 	PriceScan PriceScanConfig `yaml:"price_scan"`
 }
 
-// PriceScanConfig 异常成交价扫描用的大模型：固定直连 DeepSeek。助手改走 AI 网关时，扫描不跟着变。
+// PriceScanConfig 异常成交价扫描。和助手走同一条路（配了 AI 网关就走网关，地址和密钥都用 LLMConfig 的），
+// 只是模型固定用这里写的 DeepSeek：助手里用户换了模型，扫描不跟着变。
 type PriceScanConfig struct {
-	BaseURL string `yaml:"base_url"`
-	Model   string `yaml:"model"`
-	APIKey  string `yaml:"-"` // 环境变量 LLM_API_KEY，是 DeepSeek 的密钥，不是网关的
+	Model string `yaml:"model"`
 }
 
 // RAGConfig 6-3 加的：采购制度问答。制度切块、向量化后存进 ES 的 Index；EmbedAPIKey 为空就不提供查制度的工具。
@@ -126,7 +125,7 @@ func defaults() Config {
 		Memory: MemoryConfig{TTL: 7 * 24 * time.Hour, MaxChars: 6000, KeepTurns: 3},
 		RAG: RAGConfig{PolicyFile: "docs/policy/procurement_policy.md", Index: "policy_chunk", MaxRunes: 150,
 			EmbedBaseURL: "https://ark.cn-beijing.volces.com/api/v3", EmbedModel: "doubao-embedding-vision-251215", Dims: 1024},
-		PriceScan: PriceScanConfig{BaseURL: "https://api.deepseek.com", Model: "deepseek-flash"},
+		PriceScan: PriceScanConfig{Model: "deepseek-flash"},
 	}
 }
 
@@ -170,7 +169,6 @@ func overrideFromEnv(cfg *Config) {
 		cfg.Log.Level = v
 	}
 	cfg.LLM.APIKey = os.Getenv("LLM_API_KEY")
-	cfg.PriceScan.APIKey = cfg.LLM.APIKey           // 要在下面改走网关之前取
 	if v := os.Getenv("LLM_GATEWAY_URL"); v != "" { // 设了就改走 AI 网关，不设就和原来一样直连
 		cfg.LLM.BaseURL, cfg.LLM.APIKey, cfg.LLM.Gateway = v, os.Getenv("LLM_GATEWAY_KEY"), true
 	}
