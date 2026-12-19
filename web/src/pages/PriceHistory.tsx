@@ -1,7 +1,8 @@
-import { Descriptions, Modal, Table, Tag, Typography } from 'antd'
+import { Descriptions, Modal, Table, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import { Pill } from '../components'
 import { fmtTime, money, type MaterialQuotes } from '../types'
 
 type Point = { po_no?: string; supplier_name?: string; unit_price: string; quantity: number; created_at: string }
@@ -30,7 +31,7 @@ export default function PriceHistory({ materialID, name, onClose }: { materialID
         <>
           <Typography.Title level={5}>各家报价</Typography.Title>
           <Table rowKey="id" size="small" pagination={false} dataSource={quotes?.quotes} loading={!quotes} locale={{ emptyText: '没有启用供应商的有效报价' }} columns={[
-            { title: '供应商', dataIndex: 'supplier_name', render: (v, r) => <>{v} {r.price === quotes?.min_price && <Tag color="green">最低</Tag>}</> },
+            { title: '供应商', dataIndex: 'supplier_name', render: (v, r) => <>{v} {r.price === quotes?.min_price && <Pill color="green">最低</Pill>}</> },
             { title: '报价', dataIndex: 'price', align: 'right', render: money },
             { title: '更新时间', dataIndex: 'updated_at', render: fmtTime },
           ]} />

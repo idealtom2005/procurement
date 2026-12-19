@@ -1,10 +1,10 @@
-import { Alert, Button, Card, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Table, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, idemKey } from '../api'
 import { useAuth } from '../auth'
-import { StatusTag } from '../components'
+import { Pill, StatusTag } from '../components'
 import PriceHistory from './PriceHistory'
 import { MATCH_STATUS, PAY_STATUS, PO_STATUS, fmtTime, money, type MaterialQuotes, type PO } from '../types'
 
@@ -57,11 +57,11 @@ export default function PODetail() {
           { title: '物料（下单时的快照）', dataIndex: 'material_name', render: (v, r) => `${v} ${r.spec}` },
           { title: '订购', dataIndex: 'quantity', align: 'right', render: (v, r) => `${v} ${r.unit}` },
           { title: '成交单价', dataIndex: 'unit_price', align: 'right', render: (v) => (po.status === 0 ? '-' : money(v)) },
-          { title: '已发', dataIndex: 'shipped_qty', align: 'right', render: (v, r) => (v < r.quantity && po.status !== 0 ? <>{v} <Tag color="orange">待发 {r.quantity - v}</Tag></> : v) },
+          { title: '已发', dataIndex: 'shipped_qty', align: 'right', render: (v, r) => (v < r.quantity && po.status !== 0 ? <>{v} <Pill color="orange">待发 {r.quantity - v}</Pill></> : v) },
           { title: '已收', dataIndex: 'received_qty', align: 'right' },
           { title: '已开票', dataIndex: 'invoiced_qty', align: 'right' },
-          { title: '没选最低价的理由', dataIndex: 'price_reason' },
-          ...(isSupplier ? [] : [{ title: '', render: (_: unknown, r: { material_id: number; material_name: string }) =>
+          { title: '没选最低价的理由', className: 'wrap', dataIndex: 'price_reason' },
+          ...(isSupplier ? [] : [{ title: '', className: 'act', render: (_: unknown, r: { material_id: number; material_name: string }) =>
             <Button type="link" size="small" onClick={() => setHistory({ id: r.material_id, name: r.material_name })}>报价和历史价</Button> }]),
         ]} />
       </Card>
@@ -70,7 +70,7 @@ export default function PODetail() {
         <Table rowKey="id" size="small" pagination={false} dataSource={po.shipments} locale={{ emptyText: '还没发货' }} columns={[
           { title: '发货单号', dataIndex: 'ship_no' },
           { title: '时间', dataIndex: 'shipped_at', render: fmtTime },
-          { title: '明细', dataIndex: 'items', render: itemsText },
+          { title: '明细', className: 'wrap', dataIndex: 'items', render: itemsText },
         ]} />
       </Card>
 
@@ -78,7 +78,7 @@ export default function PODetail() {
         <Table rowKey="id" size="small" pagination={false} dataSource={po.receipts} locale={{ emptyText: '还没收货' }} columns={[
           { title: '收货单号', dataIndex: 'gr_no' },
           { title: '时间', dataIndex: 'received_at', render: fmtTime },
-          { title: '明细', dataIndex: 'items', render: itemsText },
+          { title: '明细', className: 'wrap', dataIndex: 'items', render: itemsText },
         ]} />
       </Card>
 
@@ -87,10 +87,10 @@ export default function PODetail() {
           { title: '发票号', dataIndex: 'invoice_no', render: (v, r) => <Link to={`/invoices/${r.id}`}>{v}</Link> },
           { title: '金额', dataIndex: 'total_amount', align: 'right', render: money },
           { title: '三单匹配', dataIndex: 'match_status', render: (v) => <StatusTag map={MATCH_STATUS} value={v} /> },
-          { title: '差异', dataIndex: 'match_note' },
+          { title: '差异', className: 'wrap', dataIndex: 'match_note' },
           { title: '付款', dataIndex: 'pay_status', render: (v) => <StatusTag map={PAY_STATUS} value={v} /> },
           {
-            title: '', render: (_, r) => can('invoice:pay') && (
+            title: '', className: 'act', render: (_, r) => can('invoice:pay') && (
               <Space>
                 {r.match_status !== 2 && <Button size="small" onClick={() => api('POST', `/invoices/${r.id}/rematch`).then(load)}>重新匹配</Button>}
                 {r.match_status === 2 && r.pay_status === 0 && (

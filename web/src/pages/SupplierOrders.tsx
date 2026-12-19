@@ -24,7 +24,7 @@ export default function SupplierOrders() {
   const toPay = (invoices ?? []).filter((i) => i.match_status === 2 && i.pay_status === 0)
   const poColumns = [
     { title: '订单号', dataIndex: 'po_no', render: (v: string, r: PO) => <Link to={`/purchase-orders/${r.id}`}>{v}</Link> },
-    { title: '物料', render: (_: unknown, r: PO) => r.items!.map((it) => `${it.material_name}：订 ${it.quantity}，发 ${it.shipped_qty}，收 ${it.received_qty}，开票 ${it.invoiced_qty}`).join('；') },
+    { title: '物料', className: 'wrap', render: (_: unknown, r: PO) => r.items!.map((it) => `${it.material_name}：订 ${it.quantity}，发 ${it.shipped_qty}，收 ${it.received_qty}，开票 ${it.invoiced_qty}`).join('；') },
     { title: '金额', dataIndex: 'total_amount', align: 'right' as const, render: money },
     { title: '状态', dataIndex: 'status', render: (v: number) => <StatusTag map={PO_STATUS} value={v} /> },
     { title: '下单时间', dataIndex: 'created_at', render: fmtTime },

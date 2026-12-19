@@ -43,7 +43,7 @@ export default function Materials() {
           { title: '参考价', dataIndex: 'ref_price', align: 'right', render: (v, r) => `${money(v)}/${r.unit}` },
           { title: '状态', dataIndex: 'status', render: (v) => <StatusTag map={MAT_STATUS} value={v} /> },
           {
-            title: '操作', render: (_, m) => (
+            title: '操作', className: 'act', render: (_, m) => (
               <Space>
                 <Button size="small" type="link" onClick={() => setHistory(m)}>报价和历史价</Button>
                 {can('material:write') && (m.status === 1

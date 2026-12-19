@@ -1,9 +1,9 @@
-import { Button, Card, Descriptions, Input, Modal, Result, Space, Table, Tag } from 'antd'
+import { Button, Card, Descriptions, Input, Modal, Result, Space, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
-import { ReceiveTable, StatusTag } from '../components'
+import { Pill, ReceiveTable, StatusTag } from '../components'
 import { APPROVAL_STATUS, LEVEL_NAME, PO_STATUS, PR_STATUS, fmtTime, money, type PR } from '../types'
 
 export default function PRDetail() {
@@ -63,7 +63,7 @@ export default function PRDetail() {
             { title: '已下单', dataIndex: 'ordered_qty', align: 'right' as const },
             { title: '供应商已发', dataIndex: 'shipped_qty', align: 'right' as const },
             { title: '已收', dataIndex: 'received_qty', align: 'right' as const, render: (v: number, r: { shipped_qty: number }) =>
-              (r.shipped_qty > v ? <>{v} <Tag color="orange">可收 {r.shipped_qty - v}</Tag></> : v) },
+              (r.shipped_qty > v ? <>{v} <Pill color="orange">可收 {r.shipped_qty - v}</Pill></> : v) },
           ] : []),
         ]} />
       </Card>
@@ -93,7 +93,7 @@ export default function PRDetail() {
           { title: '要求级别', dataIndex: 'required_level', render: (v) => LEVEL_NAME[v] },
           { title: '状态', dataIndex: 'status', render: (v) => <StatusTag map={APPROVAL_STATUS} value={v} /> },
           { title: '审批人', dataIndex: 'approver_name' },
-          { title: '意见', dataIndex: 'comment' },
+          { title: '意见', className: 'wrap', dataIndex: 'comment' },
           { title: '时间', dataIndex: 'acted_at', render: fmtTime },
         ]} />
         {myTurn && (

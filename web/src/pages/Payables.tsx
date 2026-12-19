@@ -41,10 +41,10 @@ export default function Payables() {
           { title: '供应商', dataIndex: 'supplier_name' },
           { title: '金额', dataIndex: 'total_amount', align: 'right', render: money },
           { title: '三单匹配', dataIndex: 'match_status', render: (v) => <StatusTag map={MATCH_STATUS} value={v} /> },
-          { title: '差异', dataIndex: 'match_note' },
+          { title: '差异', className: 'wrap', dataIndex: 'match_note' },
           { title: '付款', dataIndex: 'pay_status', render: (v, r) => <>{<StatusTag map={PAY_STATUS} value={v} />}{r.paid_at ? fmtTime(r.paid_at) : ''}</> },
           {
-            title: '操作', render: (_, r) => (
+            title: '操作', className: 'act', render: (_, r) => (
               <Space>
                 {r.match_status === 2 && r.pay_status === 0 && <Button size="small" type="primary" onClick={() => pay(r)}>放款</Button>}
                 {r.match_status !== 2 && <Button size="small" onClick={() => rematch(r)}>重新匹配</Button>}

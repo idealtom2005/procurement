@@ -30,7 +30,7 @@ export default function MyQuotes() {
           { title: '状态', dataIndex: 'status', render: (v) => <StatusTag map={QUOTE_STATUS} value={v} /> },
           { title: '更新时间', dataIndex: 'updated_at', render: fmtTime },
           {
-            title: '操作', render: (_, q) => (
+            title: '操作', className: 'act', render: (_, q) => (
               <Space>
                 <Button size="small" type="link" onClick={() => setEditing(q)}>改价</Button>
                 {q.status === 1 ? <Button size="small" onClick={() => setSt(q, 2)}>下架</Button> : <Button size="small" onClick={() => setSt(q, 1)}>上架</Button>}

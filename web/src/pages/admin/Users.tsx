@@ -37,7 +37,7 @@ export default function Users() {
           { title: '审批级别', dataIndex: 'approval_level', render: (v) => LEVEL_NAME[v] ?? '-' },
           { title: '所属供应商', dataIndex: 'supplier_name', render: (v) => v || '-' },
           { title: '状态', dataIndex: 'status', render: (v) => <StatusTag map={USER_STATUS} value={v} /> },
-          { title: '操作', render: (_, u) => u.id !== me!.id && <Button size="small" type="link" onClick={() => setEditing(u)}>修改</Button> },
+          { title: '操作', className: 'act', render: (_, u) => u.id !== me!.id && <Button size="small" type="link" onClick={() => setEditing(u)}>修改</Button> },
         ]} />
       {editing && <UserModal value={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load() }} />}
     </Card>

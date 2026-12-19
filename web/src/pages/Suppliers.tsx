@@ -57,11 +57,11 @@ export default function Suppliers({ reviewMode }: { reviewMode?: boolean }) {
           ...(internal ? [
             { title: '引入人', dataIndex: 'created_by_name' },
             { title: '审核人', dataIndex: 'reviewed_by_name' },
-            { title: '审核意见', dataIndex: 'review_note' },
+            { title: '审核意见', className: 'wrap', dataIndex: 'review_note' },
           ] : []),
           { title: '引入时间', dataIndex: 'created_at', render: fmtTime },
           {
-            title: '操作', render: (_, s) => (
+            title: '操作', className: 'act', render: (_, s) => (
               <Space>
                 {can('supplier:review') && s.status === 1 && <><Button size="small" type="primary" onClick={() => review(s, true)}>通过</Button>
                   <Button size="small" danger onClick={() => review(s, false)}>驳回</Button></>}
