@@ -1,13 +1,17 @@
-import { Button, InputNumber, Table } from 'antd'
+import { Button, InputNumber, message, Table } from 'antd'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { api, idemKey } from './api'
+import { api, idemKey, success } from './api'
 import { TINT, type Tint } from './theme'
 
 // 小胶囊：浅底深字。颜色名沿用 types.ts 里状态表写的那几个，具体颜色在 styles.css 的 .pill-*
 export function Pill({ color = 'default', dot, children }: { color?: string; dot?: boolean; children: ReactNode }) {
   return <span className={`pill pill-${color}`}>{dot && <i />}{children}</span>
 }
+
+// 三单匹配的结果提示（开发票、重新匹配以后）。请求成功不等于匹配通过，有差异时要说出来
+export const matchMessage = (inv: { match_status: number; match_note: string }, prefix = '') =>
+  inv.match_status === 2 ? success(prefix + '三单匹配通过') : message.warning(`${prefix}三单匹配有差异${inv.match_note ? '：' + inv.match_note : ''}`, 5)
 
 // 状态标签：传状态值和那张"值 → [文字, 颜色]"的表。进行中的（processing）圆点会一闪一闪
 export function StatusTag({ map, value }: { map: Record<number, [string, string]>; value: number }) {
@@ -63,6 +67,7 @@ export function ReceiveTable({ rows, showPR, onDone }: { rows: ReceiveRow[]; sho
     try {
       await api('POST', `/purchase-requests/${r.pr_id}/receipts`, { items: [{ material_id: r.material_id, quantity: qty[k] }] },
         { 'Idempotency-Key': idem.get(k)! })
+      success(`收货成功：${r.material_name} ${qty[k]}${r.unit ?? ''}`)
       onDone()
     } finally {
       setBusy('')

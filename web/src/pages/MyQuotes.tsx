@@ -1,6 +1,6 @@
 import { Button, Card, Form, InputNumber, Modal, Select, Space, Table } from 'antd'
 import { useEffect, useRef, useState } from 'react'
-import { api, type Page } from '../api'
+import { api, success, type Page } from '../api'
 import { StatusTag } from '../components'
 import { fmtTime, money, type Material, type Quote } from '../types'
 
@@ -18,6 +18,7 @@ export default function MyQuotes() {
   }, [page])
   const setSt = async (q: Quote, to: number) => {
     await api('PATCH', `/supplier-quotes/${q.id}/status`, { status: to })
+    success(`${q.material_name} 的报价已${to === 1 ? '上架' : '下架'}`)
     load()
   }
   return (
@@ -59,6 +60,7 @@ function QuoteModal({ value, onClose, onDone }: { value: Partial<Quote>; onClose
   const ok = async () => {
     const v = await form.validateFields()
     await api('POST', '/supplier-quotes', { material_id: v.material_id, price: String(v.price) })
+    success('报价已保存')
     onDone()
   }
   return (

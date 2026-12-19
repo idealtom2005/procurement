@@ -1,7 +1,7 @@
 import { Button, Card, Descriptions, Input, Modal, Result, Space, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api } from '../api'
+import { api, success } from '../api'
 import { useAuth } from '../auth'
 import { Pill, ReceiveTable, StatusTag } from '../components'
 import { APPROVAL_STATUS, LEVEL_NAME, PO_STATUS, PR_STATUS, fmtTime, money, type PR } from '../types'
@@ -26,6 +26,10 @@ export default function PRDetail() {
   // 每个按钮就是一个 POST /purchase-requests/:id/动作，成功后重新拉详情
   const act = async (action: string, body?: unknown) => {
     await api('POST', `/purchase-requests/${id}/${action}`, body)
+    success({
+      submit: '已提交审批', cancel: '申请已撤回', reject: '已驳回，申请人可以修改后重新提交',
+      approve: pr.approvals?.some((a) => a.step_no > pr.current_step) ? '已通过，转给下一级审批' : '已通过，申请已批准',
+    }[action] ?? '操作成功')
     setComment('')
     load()
   }

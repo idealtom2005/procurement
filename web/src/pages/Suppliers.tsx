@@ -1,6 +1,6 @@
 import { Button, Card, Form, Input, Modal, Select, Space, Table } from 'antd'
 import { useEffect, useState } from 'react'
-import { api, type Page } from '../api'
+import { api, success, type Page } from '../api'
 import { useAuth } from '../auth'
 import { StatusTag } from '../components'
 import { SUPPLIER_STATUS, fmtTime, type Supplier } from '../types'
@@ -27,12 +27,14 @@ export default function Suppliers({ reviewMode }: { reviewMode?: boolean }) {
       content: <Input.TextArea placeholder={pass ? '审核意见（可不填）' : '驳回原因（必填）'} onChange={(e) => (note = e.target.value)} />,
       onOk: async () => {
         await api('POST', `/suppliers/${s.id}/${pass ? 'approve' : 'reject'}`, { comment: note })
+        success(pass ? `${s.name} 已通过准入` : `${s.name} 已驳回`)
         load()
       },
     })
   }
   const setSt = async (s: Supplier, to: number) => {
     await api('PATCH', `/suppliers/${s.id}/status`, { status: to })
+    success(`${s.name} 已${to === 2 ? '启用' : '停用'}`)
     load()
   }
 
@@ -83,6 +85,7 @@ function SupplierModal({ value, onClose, onDone }: { value: Partial<Supplier>; o
     const v = await form.validateFields()
     if (value.id) await api('PUT', `/suppliers/${value.id}`, v)
     else await api('POST', '/suppliers', v)
+    success(value.id ? '供应商已修改' : '已引入，等管理员审核')
     onDone()
   }
   return (

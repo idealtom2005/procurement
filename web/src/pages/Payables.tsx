@@ -1,8 +1,8 @@
 import { Button, Card, Modal, Segmented, Space, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type Page } from '../api'
-import { StatusTag } from '../components'
+import { api, success, type Page } from '../api'
+import { matchMessage, StatusTag } from '../components'
 import { MATCH_STATUS, PAY_STATUS, fmtTime, money, type Invoice } from '../types'
 
 type Tab = 'topay' | 'diff' | 'paid' | 'all'
@@ -21,10 +21,10 @@ export default function Payables() {
   }, [tab, page])
   const pay = (inv: Invoice) => Modal.confirm({
     title: `确认给 ${inv.supplier_name} 放款 ${money(inv.total_amount)}？`, content: '放款后不能撤销。',
-    onOk: async () => { await api('POST', `/invoices/${inv.id}/pay`); load() },
+    onOk: async () => { await api('POST', `/invoices/${inv.id}/pay`); success(`已给 ${inv.supplier_name} 放款 ${money(inv.total_amount)}`); load() },
   })
   const rematch = async (inv: Invoice) => {
-    await api('POST', `/invoices/${inv.id}/rematch`)
+    matchMessage(await api<Invoice>('POST', `/invoices/${inv.id}/rematch`))
     load()
   }
   return (

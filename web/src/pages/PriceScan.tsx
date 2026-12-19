@@ -56,6 +56,7 @@ export default function PriceScan() {
         if (e.type === 'done') {
           finished = true
           setScan(e.data!)
+          message.success(`扫描完成，发现 ${e.data!.items.filter((i) => i.verdict === 1).length} 笔异常`)
           setTab('bad')
         }
       })

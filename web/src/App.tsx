@@ -9,6 +9,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { useEffect, useState, type ReactNode } from 'react'
 import { IconTile } from './components'
 import type { Tint } from './theme'
+import { success } from './api'
 import { useAuth } from './auth'
 import { LEVEL_NAME, ROLE_NAME } from './types'
 import Login from './pages/Login'
@@ -122,7 +123,7 @@ export default function App() {
           </Button>
           <Dropdown trigger={['click']} placement="bottomRight" menu={{
             items: [{ key: 'logout', label: '退出登录', icon: <LogoutOutlined />, danger: true }],
-            onClick: () => { logout(); nav('/login') },
+            onClick: () => { logout(); nav('/login'); success('已退出登录') },
           }}>
             <button className="me">
               <span className="avatar">{user.real_name.slice(0, 1)}</span>

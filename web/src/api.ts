@@ -35,6 +35,9 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   return json.data as T
 }
 
+// 操作成功的提示。失败的 api() 已经弹了，所以每个会改数据的按钮在请求成功后调一次这个就行
+export const success = (text: string) => message.success(text)
+
 // 读 SSE 流（采购助手、异常扫描）：收到一块处理一块，不等整个响应结束。每个事件是一行 "data: {json}"，事件之间空一行
 export async function readSSE<E>(resp: Response, onEvent: (e: E) => void) {
   const reader = resp.body!.getReader()

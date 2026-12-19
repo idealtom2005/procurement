@@ -1,6 +1,6 @@
 import { Button, Card, Form, Input, InputNumber, Modal, Space, Table } from 'antd'
 import { useEffect, useState } from 'react'
-import { api, type Page } from '../api'
+import { api, success, type Page } from '../api'
 import { useAuth } from '../auth'
 import { StatusTag } from '../components'
 import PriceHistory from './PriceHistory'
@@ -24,6 +24,7 @@ export default function Materials() {
 
   const setSt = async (m: Material, to: number) => {
     await api('PATCH', `/materials/${m.id}/status`, { status: to })
+    success(`${m.name} 已${to === 1 ? '启用' : '停用'}`)
     load()
   }
   return (
@@ -64,6 +65,7 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
   const ok = async () => {
     const v = await form.validateFields()
     await api('POST', '/materials', { ...v, ref_price: String(v.ref_price ?? 0) })
+    success('物料已新建')
     onDone()
   }
   return (

@@ -1,7 +1,7 @@
 import { Button, Card, Form, Input, InputNumber, Select, Space, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { api, type Page } from '../api'
+import { api, success, type Page } from '../api'
 import { money, type Material, type MaterialQuotes, type PR } from '../types'
 
 const lineAmount = (it?: { quantity?: number; est_price?: number }) => (it?.quantity ?? 0) * (it?.est_price ?? 0)
@@ -82,9 +82,11 @@ export default function PRForm() {
       const body = { title: v.title, reason: v.reason ?? '', items: v.items.map((it: any) => ({ material_id: it.material_id, quantity: it.quantity })) }
       if (id) {
         await api('PUT', `/purchase-requests/${id}`, body)
+        success('修改已保存，提交后重新审批')
         nav(`/purchase-requests/${id}`)
       } else {
         const pr = await api<PR>('POST', '/purchase-requests', body)
+        success('草稿已保存，确认无误后点“提交审批”')
         nav(`/purchase-requests/${pr.id}`)
       }
     } finally {

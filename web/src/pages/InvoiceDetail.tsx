@@ -1,9 +1,9 @@
 import { Button, Card, Descriptions, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api } from '../api'
+import { api, success } from '../api'
 import { useAuth } from '../auth'
-import { StatusTag } from '../components'
+import { matchMessage, StatusTag } from '../components'
 import { MATCH_STATUS, PAY_STATUS, fmtTime, money, type Invoice } from '../types'
 
 export default function InvoiceDetail() {
@@ -17,8 +17,8 @@ export default function InvoiceDetail() {
   if (!inv) return <Card loading />
   return (
     <Card title={`发票 ${inv.invoice_no}`} extra={can('invoice:pay') && (inv.match_status !== 2
-      ? <Button onClick={() => api<Invoice>('POST', `/invoices/${id}/rematch`).then(setInv)}>重新匹配</Button>
-      : inv.pay_status === 0 && <Button type="primary" onClick={() => api('POST', `/invoices/${id}/pay`).then(load)}>放款</Button>)}>
+      ? <Button onClick={() => api<Invoice>('POST', `/invoices/${id}/rematch`).then((r) => { matchMessage(r); setInv(r) })}>重新匹配</Button>
+      : inv.pay_status === 0 && <Button type="primary" onClick={() => api('POST', `/invoices/${id}/pay`).then(() => { success(`已放款 ${money(inv.total_amount)}`); load() })}>放款</Button>)}>
       <Descriptions column={2} items={[
         { label: '订单', children: <Link to={`/purchase-orders/${inv.po_id}`}>查看订单</Link> },
         { label: '开票日期', children: inv.invoice_date.slice(0, 10) },

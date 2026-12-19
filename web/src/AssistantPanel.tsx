@@ -8,7 +8,7 @@ import { Button, Dropdown, Input, Select, Tooltip } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, getToken, readSSE } from './api'
+import { api, getToken, readSSE, success } from './api'
 import { useAuth } from './auth'
 import { IconTile } from './components'
 import RichText from './RichText'
@@ -218,6 +218,7 @@ export default function AssistantPanel({ open, onClose }: { open: boolean; onClo
       })
       await api('POST', `/purchase-requests/${pr.id}/submit`)
       patchDraft(i, { state: 'done', prId: pr.id, prNo: pr.pr_no })
+      success('申请已提交审批')
     } catch {
       patchDraft(i, { state: undefined }) // api() 已经弹了错误提示，卡片恢复成可以再点
     }

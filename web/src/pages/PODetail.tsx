@@ -2,11 +2,11 @@ import { Alert, Button, Card, DatePicker, Descriptions, Form, Input, InputNumber
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, idemKey } from '../api'
+import { api, idemKey, success } from '../api'
 import { useAuth } from '../auth'
-import { Pill, StatusTag } from '../components'
+import { matchMessage, Pill, StatusTag } from '../components'
 import PriceHistory from './PriceHistory'
-import { MATCH_STATUS, PAY_STATUS, PO_STATUS, fmtTime, money, type MaterialQuotes, type PO } from '../types'
+import { MATCH_STATUS, PAY_STATUS, PO_STATUS, fmtTime, money, type Invoice, type MaterialQuotes, type PO } from '../types'
 
 // 订单详情：同一个页面，按角色出现不同的动作
 //   采购员：待下单 → 比价下单（每个物料选一家报价，按供应商拆成几张订单）
@@ -92,11 +92,11 @@ export default function PODetail() {
           {
             title: '', className: 'act', render: (_, r) => can('invoice:pay') && (
               <Space>
-                {r.match_status !== 2 && <Button size="small" onClick={() => api('POST', `/invoices/${r.id}/rematch`).then(load)}>重新匹配</Button>}
+                {r.match_status !== 2 && <Button size="small" onClick={() => api<Invoice>('POST', `/invoices/${r.id}/rematch`).then((x) => { matchMessage(x); load() })}>重新匹配</Button>}
                 {r.match_status === 2 && r.pay_status === 0 && (
                   <Button size="small" type="primary" onClick={() => Modal.confirm({
                     title: `确认放款 ${money(r.total_amount)}？`, content: '放款后不能撤销。',
-                    onOk: () => api('POST', `/invoices/${r.id}/pay`).then(load),
+                    onOk: () => api('POST', `/invoices/${r.id}/pay`).then(() => { success(`已放款 ${money(r.total_amount)}`); load() }),
                   })}>放款</Button>
                 )}
               </Space>
@@ -143,6 +143,7 @@ function OrderModal({ po, onClose, onDone }: ModalProps) {
       pr_id: po.pr_id,
       items: po.items!.map((it) => ({ material_id: it.material_id, supplier_id: chosen[it.material_id], reason: reasons[it.material_id] ?? '' })),
     }, { 'Idempotency-Key': key })
+    success(`下单成功，共 ${suppliers.size} 张订单`)
     onDone()
   }
   return (
@@ -183,6 +184,7 @@ function ShipModal({ po, onClose, onDone }: ModalProps) {
     const v = await form.validateFields()
     const items = po.items!.map((it) => ({ po_item_id: it.id, quantity: v['q' + it.id] ?? 0 })).filter((x) => x.quantity > 0)
     await api('POST', `/purchase-orders/${po.id}/shipments`, { items }, { 'Idempotency-Key': key })
+    success(`发货成功，共 ${items.reduce((s, x) => s + x.quantity, 0)} 件`)
     onDone()
   }
   return (
@@ -203,10 +205,11 @@ function InvoiceModal({ po, onClose, onDone }: ModalProps) {
   const [form] = Form.useForm()
   const ok = async () => {
     const v = await form.validateFields()
-    await api('POST', '/invoices', {
+    const inv = await api<Invoice>('POST', '/invoices', {
       invoice_no: v.invoice_no, po_id: po.id, invoice_date: v.invoice_date.format('YYYY-MM-DD'),
       items: po.items!.map((it) => ({ po_item_id: it.id, quantity: v['q' + it.id] ?? 0 })).filter((x) => x.quantity > 0),
     })
+    matchMessage(inv, '发票已开，')
     onDone()
   }
   const init: Record<string, unknown> = { invoice_date: dayjs() }

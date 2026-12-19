@@ -1,6 +1,6 @@
 import { Button, Card, Form, Input, Modal, Select, Space, Table } from 'antd'
 import { useEffect, useState } from 'react'
-import { api, type Page } from '../../api'
+import { api, success, type Page } from '../../api'
 import { useAuth } from '../../auth'
 import { StatusTag } from '../../components'
 import { LEVEL_NAME, ROLE_NAME, type Role, type Supplier, type User } from '../../types'
@@ -57,6 +57,7 @@ function UserModal({ value, onClose, onDone }: { value: Partial<User>; onClose: 
     const supplier_id = v.role === 'supplier' ? v.supplier_id : undefined // 供应商账号要绑定一家供应商
     if (value.id) await api('PATCH', `/users/${value.id}`, { role: v.role, approval_level: level, status: v.status, supplier_id })
     else await api('POST', '/users', { ...v, approval_level: level, supplier_id })
+    success(value.id ? '用户已修改' : '用户已新建')
     onDone()
   }
   return (
