@@ -1,10 +1,16 @@
 # procurement
 
-采购业务系统（P1）和嵌在其中的采购智能助手（P2），Go 实现。
+企业采购系统和嵌在其中的 AI 采购助手，后端用 Go 实现。
 
-- P1：采购申请、按金额多级审批、下单、收货、发票三单匹配，供应商准入、物料、用户管理、管理员看板；MySQL / Redis / Kafka / Elasticsearch
+- 采购系统：采购申请、按金额多级审批、供应商比价下单、发货收货、开票、三单匹配、放款，供应商准入、物料、用户管理、管理员看板；MySQL / Redis / Kafka / Elasticsearch
 - 前端（`web/`）：React + TypeScript + Vite + Ant Design，nginx 托管，`/api` 反向代理到 app
-- P2：基于 LLM 的采购助手，工具调用、RAG、人工确认（还没做）
+- AI 采购助手：
+  - 手写 Agent 循环，工具按当前用户的权限查数据，提交申请前由用户确认
+  - 对话存 Redis，过长时压缩成摘要
+  - 采购制度问答（RAG）：关键字 + 向量混合检索，回答附条款出处
+  - 自动评测：`go run ./cmd/eval`，20 道题，每题跑 3 次
+  - 异常成交价扫描：程序挑出偏离中位价的成交，大模型查数据后给结论和依据
+- 大模型可以直连 DeepSeek，也可以走 [AI 网关](https://github.com/idealtom2005/ai-gateway)，按用户统计用量和控制配额
 
 设计文档：[docs/design.md](docs/design.md)。
 
@@ -67,6 +73,15 @@ docker compose down -v     # 连数据卷一起删，下次 up 就是全新的
 ```
 
 国外网络拉 Go 依赖：`docker compose build --build-arg GOPROXY=https://proxy.golang.org,direct`。
+
+助手要用大模型，在本目录的 `.env` 里填密钥（不填的话，其他功能照常用）：
+
+| 变量 | 用来做什么 |
+|---|---|
+| `LLM_API_KEY` | DeepSeek 密钥 |
+| `EMBED_API_KEY`、`EMBED_MODEL` | 火山方舟的向量模型，制度问答用 |
+| `LLM_GATEWAY_URL`、`LLM_GATEWAY_KEY` | 走 AI 网关时填，不填就直连 |
+| `JWT_SECRET` | 签登录 token 的密钥，对外开放前必须设 |
 
 ## 开发时：中间件在 Docker，应用在宿主机
 

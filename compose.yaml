@@ -101,6 +101,7 @@ services:
       REDIS_ADDR: "redis:6379"
       KAFKA_BROKERS: "kafka:9092"
       ES_ADDR: "http://elasticsearch:9200"
+      JWT_SECRET: ${JWT_SECRET:-}   # 签登录 token 的密钥；空着就用代码里的开发密钥，只能本机用，对外开放前一定要在 .env 里设
       LLM_API_KEY: ${LLM_API_KEY:-}   # 6-2：compose 自动读同目录的 .env 来替换 ${...}；没有就是空，助手不可用
       LLM_GATEWAY_URL: ${LLM_GATEWAY_URL:-}   # 填了就走 AI 网关，如 http://host.docker.internal:8090/v1；不填直连
       LLM_GATEWAY_KEY: ${LLM_GATEWAY_KEY:-}   # 网关页面"应用"里建的应用密钥
