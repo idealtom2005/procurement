@@ -8,7 +8,7 @@ import { Button, Dropdown, Input, Select, Tooltip } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, getToken } from './api'
+import { api, getToken, readSSE } from './api'
 import { useAuth } from './auth'
 import { IconTile } from './components'
 import RichText from './RichText'
@@ -241,17 +241,7 @@ export default function AssistantPanel({ open, onClose }: { open: boolean; onClo
         onEvent({ type: 'error', text: j.msg })
         return
       }
-      const reader = resp.body.getReader()
-      const decoder = new TextDecoder()
-      let buf = ''
-      for (;;) {
-        const { done, value } = await reader.read() // 收到一块就返回，不等整个响应结束
-        if (done) break
-        buf += decoder.decode(value, { stream: true })
-        const parts = buf.split('\n\n') // SSE 用空行分隔事件
-        buf = parts.pop()! // 最后一段可能还没收完整，留到下一次
-        for (const p of parts) if (p.startsWith('data: ')) onEvent(JSON.parse(p.slice(6)))
-      }
+      await readSSE(resp, onEvent)
     } catch (err) {
       onEvent({ type: 'error', text: '网络错误：' + String(err) })
     } finally {

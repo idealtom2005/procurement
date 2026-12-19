@@ -20,6 +20,7 @@ type Handlers struct {
 	Dashboard *handler.DashboardHandler // 6-1
 	Quote     *handler.QuoteHandler     // 6-1
 	Assistant *handler.AssistantHandler // 6-2
+	PriceScan *handler.PriceScanHandler
 }
 
 // New 是全部路由的唯一登记处：看这一个文件就知道有哪些接口、每个接口经过哪些中间件。
@@ -97,6 +98,10 @@ func New(mode string, secret []byte, idem gin.HandlerFunc, h Handlers) *gin.Engi
 	authed.GET("/supplier-quotes", mw.Require(auth.PermQuoteManage), h.Quote.MyList)
 	authed.POST("/supplier-quotes", mw.Require(auth.PermQuoteManage), h.Quote.Save)
 	authed.PATCH("/supplier-quotes/:id/status", mw.Require(auth.PermQuoteManage), h.Quote.SetStatus)
+
+	// 异常成交价扫描（审批人、管理员）
+	authed.POST("/price-scans", mw.Require(auth.PermPriceScan), h.PriceScan.Run)
+	authed.GET("/price-scans/latest", mw.Require(auth.PermPriceScan), h.PriceScan.Latest)
 
 	// 采购助手（6-2）：只要登录就能用；能查到什么，由工具按当前用户的权限决定
 	authed.POST("/assistant/chat", h.Assistant.Chat)

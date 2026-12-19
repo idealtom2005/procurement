@@ -36,7 +36,7 @@ docker compose up -d --build
 1. MySQL 第一次启动（数据卷是空的）时，建库 `procurement_p1`，执行 `migrations/` 下的建表 SQL。
 2. MySQL、ES 健康后跑 `init`：`seed` 写账号、供应商、物料（可以重复跑）；`esindex -if-empty` 在 ES 是空的时候把物料导进去。跑完退出。
 3. `init` 成功退出，Redis、Kafka 健康后起 `app`：建 Kafka topic、建 ES 索引，监听 8080。
-4. `app` 健康后起 `web`：浏览器打开 http://localhost:8000 ，用下面的开发账号登录（zhangsan 申请人、lisi / zhouba 1 级审批、wangwu 2 级、zhaoliu 3 级、chenqi 采购员、admin 管理员）。
+4. `app` 健康后起 `web`：浏览器打开 http://localhost:8000 ，用下面的开发账号登录（zhangsan 申请人、lisi / zhouba 1 级审批、wangwu 2 级、zhaoliu 3 级、chenqi / wushi 采购员、admin 管理员）。
 
 一个请求从页面到数据库怎么走：
 

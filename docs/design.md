@@ -1,7 +1,7 @@
 # 采购系统设计
 
 > 这份文档是采购系统的设计依据，当参考书查，不用通读。代码按这里的表和接口写，README 从这里摘。
-> 建表 SQL 按文件名顺序执行：[001_schema.sql](../migrations/001_schema.sql)（主体）→ [002_supplier_quote.sql](../migrations/002_supplier_quote.sql)（报价、供应商账号、拆单）→ [003_ship_pay.sql](../migrations/003_ship_pay.sql)（发货、放款）→ [004_trim_catalog.sql](../migrations/004_trim_catalog.sql)（精简物料目录）。
+> 建表 SQL 按文件名顺序执行：[001_schema.sql](../migrations/001_schema.sql)（主体）→ [002_supplier_quote.sql](../migrations/002_supplier_quote.sql)（报价、供应商账号、拆单）→ [003_ship_pay.sql](../migrations/003_ship_pay.sql)（发货、放款）→ [004_trim_catalog.sql](../migrations/004_trim_catalog.sql)（精简物料目录）→ [005_price_scan.sql](../migrations/005_price_scan.sql)（异常成交价扫描）。
 > 文中"单元"列写的是学习计划里的编号：P1-x 是最早的骨架编号，对应阶段三、四；4-x 是迭代加深；6-1 是补全接口、报价比价、发货放款和前端。
 
 ## 1. 业务流程
@@ -79,6 +79,7 @@
 |---|:-:|:-:|:-:|:-:|:-:|:-:|
 | `user:manage` 管用户 | | | | ✓ | | |
 | `dashboard:read` 管理员看板 | | | | ✓ | | |
+| `price:scan` 扫描异常成交价、看结果（含供应商和采购员） | | ✓ | | ✓ | | |
 | `material:read` 搜物料、看报价均价和历史成交价 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `material:write` 维护物料 | | | ✓ | ✓ | | |
 | `supplier:read` 看供应商 | ✓ | ✓ | ✓ | ✓ | | ✓ |
@@ -297,6 +298,8 @@
 | POST | `/users` | `user:manage` | 新建用户：角色、审批级别；供应商账号要选一家供应商 |
 | PATCH | `/users/:id` | `user:manage` | 改角色、审批级别、绑定的供应商，启用或停用；不能改自己 |
 | GET | `/admin/dashboard` | `dashboard:read` | 看板：申请数和金额、状态分布、近 30 天每天新建数、待审批积压、待审核供应商数 |
+| POST | `/price-scans` | `price:scan` | 扫一次异常成交价：程序挑出比同物料中位价偏离 15% 以上的，DeepSeek 调只读工具调研后给结论和依据。SSE 推进度，最后一条是结果；同时只能扫一个 |
+| GET | `/price-scans/latest` | `price:scan` | 最近一次扫描的结果，没扫过是 null |
 | **供应商** | | | |
 | GET | `/suppliers` | `supplier:read` | 分页，按名称搜、按状态筛 |
 | GET | `/suppliers/:id` | `supplier:read` | 详情，走 Redis 缓存 |

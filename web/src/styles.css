@@ -228,6 +228,53 @@ button.stat:active { transform: scale(.97); }
 .draft-btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
 .draft-done { color: #11683a; } .draft-note { color: var(--ink2); font-size: 13px; }
 
+/* ---------- 异常交易扫描 ---------- */
+.scan { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+.scan > * { animation: rise .5s var(--ease) backwards; }
+.scan .ant-card { animation: none; }
+.scan-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.scan-top > div { flex: 1; min-width: 240px; }
+.scan-top h2 { margin: 0 0 2px; font-size: 20px; }
+.scan-top p { margin: 0; color: var(--ink2); }
+.radar { position: relative; flex: none; width: 56px; height: 56px; border-radius: 50%; overflow: hidden; background: radial-gradient(circle, transparent 30%, rgba(154, 69, 221, .28) 31% 33%, transparent 34% 62%, rgba(154, 69, 221, .28) 63% 65%, transparent 66%), #f3e9fd; }
+.radar::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(154, 69, 221, .75), transparent 30%); transform: rotate(-60deg); }
+.radar.on::after { animation: spin 1.6s linear infinite reverse; }
+.scan-live { margin-top: 16px; display: grid; gap: 10px; }
+.scan-live ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; color: var(--ink2); height: 132px; overflow: hidden; align-content: end; }
+.scan-live li { animation: rise .35s var(--ease) backwards; }
+.scan-live li b { color: var(--ink); font-weight: 500; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
+.stats .stat { grid-column: auto; }
+.stat-pink { --tint: #ffd0dc; } .stat-purple { --tint: #ead6fb; }
+.deal { border-radius: 24px; background: rgba(255, 255, 255, .82); border: 1px solid rgba(255, 255, 255, .9); box-shadow: 0 8px 28px rgba(48, 60, 110, .08); }
+.deal > button { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; gap: 6px 18px; align-items: center; width: 100%; padding: 16px 20px; text-align: left; border-radius: 24px; }
+.deal > button:hover h3 { color: var(--blue); }
+.deal h3 { margin: 0; font-size: 16px; transition: color .2s; }
+.deal-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.deal-meta { color: var(--ink2); font-size: 13px; }
+.deal-price { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.deal-price b { display: block; font-size: 20px; }
+.deal-price span { font-size: 13px; color: var(--ink2); }
+.deal-why { grid-column: 1 / -1; line-height: 1.6; }
+.deal .chev { color: var(--ink2); transition: transform .35s var(--spring); }
+.deal.open .chev { transform: rotate(180deg); }
+.deal-body { padding: 0 20px 20px; display: grid; gap: 18px; animation: rise .35s var(--ease); }
+.deal-body h4 { margin: 0 0 8px; font-size: 14px; }
+.evidence { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.evidence li { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 10px 14px; border-radius: 16px; background: #f5f6fb; line-height: 1.6; }
+.evidence li > span { color: #7429bd; font-weight: 500; font-size: 13px; }
+.evidence em { display: block; font-style: normal; font-size: 12px; color: #8f4c00; }
+.steps-line { display: flex; flex-wrap: wrap; gap: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--ink2); }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+@container (max-width: 760px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evidence li { grid-template-columns: 1fr; gap: 2px; }
+  .deal > button { grid-template-columns: minmax(0, 1fr) 16px; }
+  .deal > button > div:first-child { grid-column: 1 / -1; }
+  .deal-price { text-align: left; }
+}
+
 /* ---------- 登录页 ---------- */
 .login { min-height: 100dvh; display: grid; place-items: center; position: relative; overflow: hidden; background: #e8edfb; padding: 24px; box-sizing: border-box; }
 .blobs i { position: absolute; width: 62vmax; height: 62vmax; border-radius: 50%; animation: drift 18s ease-in-out infinite alternate; }

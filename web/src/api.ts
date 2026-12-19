@@ -35,6 +35,21 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   return json.data as T
 }
 
+// 读 SSE 流（采购助手、异常扫描）：收到一块处理一块，不等整个响应结束。每个事件是一行 "data: {json}"，事件之间空一行
+export async function readSSE<E>(resp: Response, onEvent: (e: E) => void) {
+  const reader = resp.body!.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return
+    buf += decoder.decode(value, { stream: true })
+    const parts = buf.split('\n\n')
+    buf = parts.pop()! // 最后一段可能还没收完整，留到下一次
+    for (const p of parts) if (p.startsWith('data: ')) onEvent(JSON.parse(p.slice(6)))
+  }
+}
+
 // 下单、收货这种"做两遍会出事"的接口带幂等键（后端 4-7 的幂等中间件）：同一次点击重试用同一个键
 export const idemKey = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) // 非 https、非 localhost 时没有 randomUUID
 

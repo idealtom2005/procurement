@@ -33,6 +33,7 @@ func Users() []model.User {
 		{Username: "wangwu", RealName: "王五", Role: model.RoleApprover, ApprovalLevel: 2},
 		{Username: "zhaoliu", RealName: "赵六", Role: model.RoleApprover, ApprovalLevel: 3},
 		{Username: "chenqi", RealName: "陈七", Role: model.RoleBuyer},
+		{Username: "wushi", RealName: "吴十", Role: model.RoleBuyer}, // 第二个采购员：异常成交价扫描要看"谁引入的供应商、谁下的单"
 		{Username: "sunjiu", RealName: "孙九", Role: model.RoleRequester, Status: model.UserDisabled},
 		{Username: "zhengshi", RealName: "郑十", Role: model.RoleRequester},
 		{Username: "caiwu", RealName: "冯会计", Role: model.RoleFinance}, // 6-1：财务，放款

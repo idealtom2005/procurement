@@ -119,6 +119,12 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 	convStore := memory.NewStore(rdb, cfg.Memory.TTL)
 	compactor := memory.NewCompactor(llmClient, cfg.Memory.MaxChars, cfg.Memory.KeepTurns)
 
+	// 异常成交价扫描：自己一个客户端，固定直连 DeepSeek（上面的 llmClient 可能走网关，用户还能换模型）
+	scanSvc := service.NewPriceScanService(repository.NewPriceScanRepository(gdb), userRepo, nil, rdb)
+	if c := cfg.PriceScan; c.APIKey != "" {
+		scanSvc = service.NewPriceScanService(repository.NewPriceScanRepository(gdb), userRepo, llm.New(c.BaseURL, c.APIKey, c.Model), rdb)
+	}
+
 	// 幂等键留 24 小时：覆盖连点、网络重试、用户隔天刷新页面再点
 	idem := middleware.Idempotent(rdb, 24*time.Hour)
 
@@ -133,6 +139,7 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 		Dashboard: handler.NewDashboardHandler(service.NewDashboardService(repository.NewDashboardRepository(gdb))),
 		Quote:     handler.NewQuoteHandler(quoteSvc),
 		Assistant: handler.NewAssistantHandler(llmClient, assistant, convStore, compactor, userRepo),
+		PriceScan: handler.NewPriceScanHandler(scanSvc),
 	})
 }
 

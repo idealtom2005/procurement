@@ -1,7 +1,7 @@
 // 路由表和整体布局：左边菜单（按权限点显示）、中间页面、右边"采购助手"面板。
 import {
   AccountBookFilled, AppstoreFilled, AuditOutlined, CarFilled, ContainerFilled, DashboardFilled, DownOutlined, FileTextFilled, InboxOutlined,
-  LogoutOutlined, PlusOutlined, SafetyCertificateFilled, ShopFilled, ShoppingFilled, StarFilled, TagsFilled, TeamOutlined,
+  LogoutOutlined, PlusOutlined, RadarChartOutlined, SafetyCertificateFilled, ShopFilled, ShoppingFilled, StarFilled, TagsFilled, TeamOutlined,
 } from '@ant-design/icons'
 import { Button, Dropdown, Menu } from 'antd'
 import dayjs from 'dayjs'
@@ -24,6 +24,7 @@ import Materials from './pages/Materials'
 import Dashboard from './pages/admin/Dashboard'
 import Users from './pages/admin/Users'
 import AssistantPanel from './AssistantPanel'
+import PriceScan from './pages/PriceScan'
 import Payables from './pages/Payables'
 import ReceiveTodo from './pages/ReceiveTodo'
 import SupplierOrders from './pages/SupplierOrders'
@@ -41,6 +42,7 @@ const MENU: { key: string; label: string; icon: ReactNode; tint: Tint; perm: str
   { key: '/purchase-orders/pending', label: '待下单', icon: <ShoppingFilled />, tint: 'pink', perm: 'po:write', group: '业务' },
   // 申请人在申请详情里按物料收货、供应商用"我的订单"，都不看这个全量订单列表
   { key: '/purchase-orders', label: '订单', icon: <ContainerFilled />, tint: 'purple', perm: 'po:read', not: ['receipt:confirm', 'supplier:order'], group: '业务' },
+  { key: '/price-scan', label: '异常交易扫描', icon: <RadarChartOutlined />, tint: 'purple', perm: 'price:scan', group: '风控' },
   { key: '/payables', label: '应付发票', icon: <AccountBookFilled />, tint: 'green', perm: 'invoice:pay', group: '财务' },
   { key: '/my/orders', label: '我的订单', icon: <CarFilled />, tint: 'orange', perm: 'supplier:order', group: '供应商' },
   { key: '/my/quotes', label: '我的报价', icon: <TagsFilled />, tint: 'indigo', perm: 'quote:manage', group: '供应商' },
@@ -146,6 +148,7 @@ export default function App() {
             <Route path="/purchase-orders/pending" element={<POList key="pending" fixedStatus={0} title="待下单" />} />
             <Route path="/purchase-orders" element={<POList key="all" title="订单" />} />
             <Route path="/purchase-orders/:id" element={<PODetail />} />
+            {can('price:scan') && <Route path="/price-scan" element={<PriceScan />} />}
             <Route path="/payables" element={<Payables />} />
             <Route path="/receipts/todo" element={<ReceiveTodo />} />
             <Route path="/my/orders" element={<SupplierOrders />} />

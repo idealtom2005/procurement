@@ -63,6 +63,9 @@ func run() error {
 	if err := devdata.SeedHistory(ctx, gdb); err != nil { // 6-1：历史成交、待发货、待开票、待放款的演示数据，只造一次
 		return err
 	}
+	if err := devdata.SeedPriceScan(ctx, gdb); err != nil { // 异常成交价扫描的演示数据，只造一次
+		return err
+	}
 
 	list, err := repository.NewUserRepository(gdb).List(ctx)
 	if err != nil {

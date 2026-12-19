@@ -45,6 +45,11 @@ llm:
   model: deepseek-flash
   max_steps: 6             # Agent 循环最多转几轮：防止模型一直调工具停不下来
 
+price_scan:
+  # 异常成交价扫描：固定直连 DeepSeek，不走 AI 网关。key 用环境变量 LLM_API_KEY
+  base_url: "https://api.deepseek.com"
+  model: deepseek-flash
+
 memory:
   # 6-3 助手的记忆：对话存 Redis（key assistant:conv:{用户ID}:{对话ID}），太长了把旧的压成摘要
   ttl: 168h                # 对话 7 天没动就删
