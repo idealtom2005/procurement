@@ -102,6 +102,8 @@ services:
       KAFKA_BROKERS: "kafka:9092"
       ES_ADDR: "http://elasticsearch:9200"
       LLM_API_KEY: ${LLM_API_KEY:-}   # 6-2：compose 自动读同目录的 .env 来替换 ${...}；没有就是空，助手不可用
+      LLM_GATEWAY_URL: ${LLM_GATEWAY_URL:-}   # 填了就走 AI 网关，如 http://host.docker.internal:8090/v1；不填直连
+      LLM_GATEWAY_KEY: ${LLM_GATEWAY_KEY:-}   # 网关页面"应用"里建的应用密钥
       EMBED_API_KEY: ${EMBED_API_KEY:-}   # 6-3：向量模型（火山方舟）；没有就不提供查制度的工具
       EMBED_MODEL: ${EMBED_MODEL:-}
     depends_on:

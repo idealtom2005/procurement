@@ -102,6 +102,9 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 	// 采购助手（6-2）：工具直接复用上面的 service；没配 key 就是 nil，接口返回 503
 	var assistant *agent.Agent
 	llmClient := llm.New(cfg.LLM.BaseURL, cfg.LLM.APIKey, cfg.LLM.Model)
+	if cfg.LLM.Gateway {
+		llmClient.ViaGateway()
+	}
 	if cfg.LLM.APIKey != "" {
 		deps := agent.Deps{Materials: materialSvc, Quotes: quoteSvc, PRs: prSvc}
 		// 6-3：配了向量模型的 key 和 ES，才提供查制度的工具（索引用 go run ./cmd/ragindex 建）
@@ -129,7 +132,7 @@ func New(cfg *config.Config, gdb *gorm.DB, opts ...Option) *gin.Engine {
 		User:      handler.NewUserHandler(service.NewUserService(userRepo)),
 		Dashboard: handler.NewDashboardHandler(service.NewDashboardService(repository.NewDashboardRepository(gdb))),
 		Quote:     handler.NewQuoteHandler(quoteSvc),
-		Assistant: handler.NewAssistantHandler(assistant, convStore, compactor),
+		Assistant: handler.NewAssistantHandler(assistant, convStore, compactor, userRepo),
 	})
 }
 

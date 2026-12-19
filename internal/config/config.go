@@ -48,6 +48,8 @@ type LLMConfig struct {
 	BaseURL  string `yaml:"base_url"`
 	Model    string `yaml:"model"`
 	MaxSteps int    `yaml:"max_steps"` // Agent 循环最多转几轮（第 7 章）
+	// Gateway：BaseURL 是 AI 网关（按用户计 token、管配额）时为 true，请求会带上用户名；这时 APIKey 填网关发的应用密钥
+	Gateway bool `yaml:"gateway"`
 	// APIKey 和 JWT 密钥一样只从环境变量 LLM_API_KEY 读，不写进 yaml、不进仓库
 	APIKey string `yaml:"-"`
 }
@@ -158,6 +160,9 @@ func overrideFromEnv(cfg *Config) {
 		cfg.Log.Level = v
 	}
 	cfg.LLM.APIKey = os.Getenv("LLM_API_KEY")
+	if v := os.Getenv("LLM_GATEWAY_URL"); v != "" { // 设了就改走 AI 网关，不设就和原来一样直连
+		cfg.LLM.BaseURL, cfg.LLM.APIKey, cfg.LLM.Gateway = v, os.Getenv("LLM_GATEWAY_KEY"), true
+	}
 	cfg.RAG.EmbedAPIKey = os.Getenv("EMBED_API_KEY")
 	if v := os.Getenv("EMBED_MODEL"); v != "" {
 		cfg.RAG.EmbedModel = v

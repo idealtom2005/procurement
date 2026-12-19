@@ -49,6 +49,13 @@ type ToolCall struct {
 type Client struct {
 	baseURL, apiKey, model string
 	http                   *http.Client
+	sendUser               bool // 只有走网关才带用户名，直连大模型时不把公司的用户名发出去
+}
+
+// ViaGateway 告诉客户端：对面是 AI 网关，请求要带上用户名。
+func (c *Client) ViaGateway() *Client {
+	c.sendUser = true
+	return c
 }
 
 func New(baseURL, apiKey, model string) *Client {
@@ -81,6 +88,13 @@ type Usage struct {
 	CompletionTokens int `json:"completion_tokens"` // 生成的
 }
 
+type userKey struct{}
+
+// WithUser 记下这次是替谁调大模型。走 AI 网关（projects/ai-gateway）时，网关按这个人计 token、查配额。
+func WithUser(ctx context.Context, user string) context.Context {
+	return context.WithValue(ctx, userKey{}, user)
+}
+
 // post 发请求，非 200 时把对方的错误信息带回来。Chat 和 ChatStream 共用。
 func (c *Client) post(ctx context.Context, in chatRequest) (*http.Response, error) {
 	body, err := json.Marshal(in)
@@ -93,6 +107,9 @@ func (c *Client) post(ctx context.Context, in chatRequest) (*http.Response, erro
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	if u, _ := ctx.Value(userKey{}).(string); u != "" && c.sendUser {
+		req.Header.Set("X-Gateway-User", u)
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -110,6 +127,11 @@ func (c *Client) post(ctx context.Context, in chatRequest) (*http.Response, erro
 type StatusError struct {
 	Code int
 	Body string
+}
+
+// QuotaExceeded 网关说这个用户的额度用完了：不是故障，重试也没用。
+func (e *StatusError) QuotaExceeded() bool {
+	return e.Code == http.StatusForbidden && strings.Contains(e.Body, `"quota_exceeded"`)
 }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("大模型返回 %d: %s", e.Code, e.Body) }

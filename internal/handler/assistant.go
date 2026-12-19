@@ -15,6 +15,7 @@ import (
 	"procurement/internal/apperr"
 	"procurement/internal/llm"
 	"procurement/internal/memory"
+	"procurement/internal/model"
 )
 
 // AssistantHandler 采购助手（6-2）：POST /assistant/chat，回答用 SSE 一段一段推回去。
@@ -23,10 +24,16 @@ type AssistantHandler struct {
 	agent   *agent.Agent // nil 表示没配 LLM_API_KEY
 	store   *memory.Store
 	compact *memory.Compactor
+	users   userGetter
 }
 
-func NewAssistantHandler(a *agent.Agent, s *memory.Store, c *memory.Compactor) *AssistantHandler {
-	return &AssistantHandler{agent: a, store: s, compact: c}
+// userGetter 按 id 查用户。token 里只有 id，AI 网关按用户名计 token，所以要查一下名字。
+type userGetter interface {
+	GetByID(ctx context.Context, id uint64) (*model.User, error)
+}
+
+func NewAssistantHandler(a *agent.Agent, s *memory.Store, c *memory.Compactor, u userGetter) *AssistantHandler {
+	return &AssistantHandler{agent: a, store: s, compact: c, users: u}
 }
 
 type chatReq struct {
@@ -51,6 +58,11 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 		return
 	}
 	by := caller(c)
+	user, err := h.users.GetByID(c, by.ID)
+	if err != nil {
+		fail(c, err)
+		return
+	}
 	// 6-3 第 1 章：历史从 Redis 读，不再信前端传来的历史（前端想伪造 system、tool 消息也无从下手）
 	summary, old, err := h.store.Load(c, by.ID, req.ConversationID)
 	if err != nil {
@@ -72,7 +84,7 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 		c.Writer.Flush()
 	}
 	// 整次对话最多 90 秒；用户关掉页面时 c.Request.Context() 会被取消，调模型的请求也跟着停
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(llm.WithUser(c.Request.Context(), user.Username), 90*time.Second)
 	defer cancel()
 	out, err := h.agent.Run(ctx, by, history, emit)
 	errText := ""
@@ -155,6 +167,8 @@ func userMessage(err error) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "超过 90 秒还没办完，先停下了。可以把问题说得具体一些再试。"
+	case errors.As(err, &se) && se.QuotaExceeded():
+		return "你的 AI 助手额度用完了，需要更多请联系管理员。"
 	case errors.As(err, &se) && (se.Code == 401 || se.Code == 403):
 		return "助手的大模型配置有误，请联系管理员。"
 	case errors.Is(err, agent.ErrTooManySteps):
