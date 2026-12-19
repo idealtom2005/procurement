@@ -3,8 +3,8 @@
 //	go run ./cmd/bulkmaterial          // 造数据（已经造过就跳过）
 //	go run ./cmd/bulkmaterial -delete  // 只删掉它造的数据
 //
-// 只新增，不动已有物料：造的编码都以 MBULK 开头。名称是"品牌 + 品类"，规格是型号和参数，
-// 比如"戴尔 27 寸显示器 / U2723QE 4K IPS"、"得力 中性笔 / 0.5mm 黑色"。
+// 只新增，不动已有物料：造的编码都以 MBULK 开头。名称是"品牌 + 品类 + 序号"（不重名），规格是型号和参数，
+// 比如"戴尔 27 寸显示器 1 / 4K IPS B331"、"得力 中性笔 2 / 0.5mm 黑色 K512"。
 // cmd/demo 只清单据表，不清物料，所以跑 demo 不会删掉这 10 万条物料。
 package main
 
@@ -103,12 +103,15 @@ func run(del bool) error {
 
 	start := time.Now()
 	r := rand.New(rand.NewPCG(4, 9)) // 固定种子，每次造出来一样
+	used := map[string]int{}         // 每个"品牌 + 品类"已经用了几次，拿来编号
 	for i := 0; i < total; i += batch {
 		vals := make([]string, 0, batch)
 		args := make([]any, 0, batch*7)
 		for j := i; j < i+batch; j++ {
 			k := kinds[r.IntN(len(kinds))]
 			name := k.brands[r.IntN(len(k.brands))] + " " + k.names[r.IntN(len(k.names))]
+			used[name]++
+			name = fmt.Sprintf("%s %d", name, used[name])
 			// 型号带个编号，让每条物料的规格不完全一样
 			spec := fmt.Sprintf("%s %c%d", k.specs[r.IntN(len(k.specs))], 'A'+rune(r.IntN(26)), 100+r.IntN(900))
 			price := k.lo + r.IntN(k.hi-k.lo)

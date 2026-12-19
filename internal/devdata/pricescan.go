@@ -40,13 +40,13 @@ var scanCases = []scanCase{
 }
 
 var scanMaterials = map[string]model.Material{
-	"MBULK000015": scanMaterial("联想 机械键盘", "104 键 红轴 B331", "个", "电脑外设", 605),
-	"MBULK000019": scanMaterial("得力 A3 打印纸", "70g 500 张/包 E554", "箱", "办公用品", 292),
-	"MBULK000020": scanMaterial("小米 交换机", "WiFi6 AX3000 U835", "台", "网络设备", 708),
-	"MBULK000021": scanMaterial("兄弟 碳粉", "适用 M1136 D879", "个", "打印耗材", 393),
-	"MBULK000031": scanMaterial("惠普 墨盒", "黑色 标准容量 I115", "个", "打印耗材", 359),
-	"MBULK000036": scanMaterial("H3C 无线 AP", "千兆 8 口 A828", "台", "网络设备", 479),
-	"MBULK000040": scanMaterial("联想 键鼠套装", "蓝牙 静音 J751", "个", "电脑外设", 635),
+	"MBULK000015": scanMaterial("联想 机械键盘 1", "104 键 红轴 B331", "个", "电脑外设", 605),
+	"MBULK000019": scanMaterial("得力 A3 打印纸 1", "70g 500 张/包 E554", "箱", "办公用品", 292),
+	"MBULK000020": scanMaterial("小米 交换机 1", "WiFi6 AX3000 U835", "台", "网络设备", 708),
+	"MBULK000021": scanMaterial("兄弟 碳粉 1", "适用 M1136 D879", "个", "打印耗材", 393),
+	"MBULK000031": scanMaterial("惠普 墨盒 1", "黑色 标准容量 I115", "个", "打印耗材", 359),
+	"MBULK000036": scanMaterial("H3C 无线 AP 1", "千兆 8 口 A828", "台", "网络设备", 479),
+	"MBULK000040": scanMaterial("联想 键鼠套装 1", "蓝牙 静音 J751", "个", "电脑外设", 635),
 }
 
 func scanMaterial(name, spec, unit, category string, price int64) model.Material {

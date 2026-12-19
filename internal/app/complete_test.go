@@ -63,6 +63,13 @@ func (e *testEnv) getPR(t *testing.T, id uint64) prView {
 	return v
 }
 
+// numbered 给测试数据起不重复的名字：测试物料17、测试供应商31……接口测试会在库里留下数据，重名的多了页面上分不清。
+func (e *testEnv) numbered(table, prefix string) string {
+	var n int
+	e.gdb.Table(table).Where("name LIKE ?", prefix+"%").Select("COALESCE(MAX(CAST(SUBSTRING(name, ?) AS UNSIGNED)), 0)", len([]rune(prefix))+1).Scan(&n)
+	return fmt.Sprintf("%s%d", prefix, n+1)
+}
+
 func (e *testEnv) markSent(t *testing.T, topic string, id uint64) {
 	t.Cleanup(func() {
 		e.gdb.Exec("UPDATE outbox_event SET status = 1 WHERE topic = ? AND msg_key = ?", topic, strconv.FormatUint(id, 10))
@@ -107,13 +114,14 @@ func TestUserManage(t *testing.T) {
 func TestSupplierReview(t *testing.T) {
 	e := setup(t)
 	code := fmt.Sprintf("T%d", time.Now().UnixNano()%1e9)
+	name := e.numbered("supplier", "测试供应商")
 
-	e.expect(t, "zhangsan", "POST", "/suppliers", map[string]any{"code": code, "name": "测试供应商"}, 403)
+	e.expect(t, "zhangsan", "POST", "/suppliers", map[string]any{"code": code, "name": name}, 403)
 	var sup struct {
 		ID     uint64
 		Status int8
 	}
-	data(t, e.expect(t, "chenqi", "POST", "/suppliers", map[string]any{"code": code, "name": "测试供应商"}, 200), &sup)
+	data(t, e.expect(t, "chenqi", "POST", "/suppliers", map[string]any{"code": code, "name": name}, 200), &sup)
 	if sup.Status != 1 {
 		t.Fatalf("新引入的应该是待审核（1），实际 %d", sup.Status)
 	}
@@ -175,7 +183,7 @@ func TestSupplierReview(t *testing.T) {
 	var adminID uint64
 	e.gdb.Raw("SELECT id FROM user WHERE username = 'admin'").Scan(&adminID)
 	code2 := code + "A"
-	e.gdb.Exec("INSERT INTO supplier (code, name, status, created_by) VALUES (?, '自己引入', 1, ?)", code2, adminID)
+	e.gdb.Exec("INSERT INTO supplier (code, name, status, created_by) VALUES (?, ?, 1, ?)", code2, e.numbered("supplier", "测试供应商"), adminID)
 	var id2 uint64
 	e.gdb.Raw("SELECT id FROM supplier WHERE code = ?", code2).Scan(&id2)
 	if _, code, _ := e.do("admin", "POST", fmt.Sprintf("/suppliers/%d/approve", id2), nil); code != 40302 {
@@ -186,7 +194,8 @@ func TestSupplierReview(t *testing.T) {
 func TestMaterialCRUD(t *testing.T) {
 	e := setup(t)
 	code := fmt.Sprintf("TM%d", time.Now().UnixNano()%1e9)
-	body := map[string]any{"code": code, "name": "测试物料", "unit": "个", "ref_price": "12.5"}
+	name := e.numbered("material", "测试物料")
+	body := map[string]any{"code": code, "name": name, "unit": "个", "ref_price": "12.5"}
 
 	e.expect(t, "zhangsan", "POST", "/materials", body, 403)
 	var m struct{ ID uint64 }
@@ -204,7 +213,7 @@ func TestMaterialCRUD(t *testing.T) {
 		RefPrice string `json:"ref_price"`
 	}
 	data(t, e.expect(t, "zhangsan", "GET", fmt.Sprintf("/materials/%d", m.ID), nil, 200), &got)
-	if got.Name != "测试物料" || got.RefPrice != "12.5" {
+	if got.Name != name || got.RefPrice != "12.5" {
 		t.Fatalf("详情不对：%+v", got)
 	}
 	e.expect(t, "zhangsan", "GET", "/materials/999999999", nil, 404)
