@@ -699,7 +699,7 @@ func (s *POService) GetInvoice(ctx context.Context, by Caller, id uint64) (*mode
 }
 
 // ListPO 订单列表（6-1）：申请人只看自己申请的，供应商只看发给自己家的，采购员、管理员、财务看全部；status 为 nil 不过滤。
-func (s *POService) ListPO(ctx context.Context, by Caller, status *model.POStatus, page, size int) ([]model.PurchaseOrder, int64, error) {
+func (s *POService) ListPO(ctx context.Context, by Caller, status *model.POStatus, todo string, page, size int) ([]model.PurchaseOrder, int64, error) {
 	var requester, supplier uint64
 	switch by.Role {
 	case model.RoleRequester:
@@ -711,7 +711,7 @@ func (s *POService) ListPO(ctx context.Context, by Caller, status *model.POStatu
 		}
 		supplier = sid
 	}
-	list, total, err := s.pos.ListPO(ctx, requester, supplier, status, page, size)
+	list, total, err := s.pos.ListPO(ctx, requester, supplier, status, todo, page, size)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -849,6 +849,6 @@ func (s *POService) Pay(ctx context.Context, by Caller, invoiceID uint64) error 
 }
 
 // Receivable 待我收货（6-1）：申请人自己所有还没收完的物料。
-func (s *POService) Receivable(ctx context.Context, by Caller) ([]repository.ReceivableRow, error) {
-	return s.pos.ListReceivable(ctx, by.ID)
+func (s *POService) Receivable(ctx context.Context, by Caller, page, size int) ([]repository.ReceivableRow, int64, error) {
+	return s.pos.ListReceivable(ctx, by.ID, page, size)
 }

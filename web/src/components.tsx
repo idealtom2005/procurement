@@ -1,4 +1,4 @@
-import { Button, InputNumber, message, Table } from 'antd'
+import { Button, InputNumber, message, Table, type TablePaginationConfig } from 'antd'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, idemKey, success } from './api'
@@ -8,6 +8,26 @@ import { TINT, type Tint } from './theme'
 export function Pill({ color = 'default', dot, children }: { color?: string; dot?: boolean; children: ReactNode }) {
   return <span className={`pill pill-${color}`}>{dot && <i />}{children}</span>
 }
+
+// 后端分页的列表共用：记住第几页、每页几条，props 直接给 Table 的 pagination。
+// total 是后端返回的总条数；办完一条后最后一页空了（比如收完最后一行），自动退回前一页
+export function usePaging(total: number | undefined, unit = '条') {
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(10)
+  useEffect(() => {
+    if (total !== undefined && page > 1 && (page - 1) * size >= total) setPage(Math.max(1, Math.ceil(total / size)))
+  }, [total, page, size])
+  return {
+    page, size, setPage,
+    props: {
+      current: page, pageSize: size, total, showSizeChanger: (total ?? 0) > 10, pageSizeOptions: [10, 20, 50], showTotal: (t: number) => `共 ${t} ${unit}`,
+      onChange: (p: number, s: number) => { setPage(s === size ? p : 1); setSize(s) }, // 改了每页条数就回到第 1 页
+    } satisfies TablePaginationConfig,
+  }
+}
+
+// 一次取回来、条数不多的表：每页 10 条，不满一页就不显示分页
+export const SHORT_PAGES: TablePaginationConfig = { pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }
 
 // 三单匹配的结果提示（开发票、重新匹配以后）。请求成功不等于匹配通过，有差异时要说出来
 export const matchMessage = (inv: { match_status: number; match_note: string }, prefix = '') =>
@@ -54,7 +74,9 @@ export type ReceiveRow = {
 // 按物料确认收货（6-1）：每个物料一行，显示 订购 / 已发 / 已收 / 待收（已发未收）/ 未发，
 // "本次收"默认填待收数量，最多也只能收到待收数量；每行最右边一个"确认收货"，只收这一行。
 // 调 POST /purchase-requests/:id/receipts（后端再分到对应的订单）。申请详情和"待我收货"两处共用。
-export function ReceiveTable({ rows, showPR, onDone }: { rows: ReceiveRow[]; showPR?: boolean; onDone: () => void }) {
+export function ReceiveTable({ rows, showPR, onDone, pagination = false }: {
+  rows: ReceiveRow[]; showPR?: boolean; onDone: () => void; pagination?: TablePaginationConfig | false
+}) {
   const key = (r: ReceiveRow) => `${r.pr_id}-${r.material_id}`
   const [qty, setQty] = useState<Record<string, number>>(() =>
     Object.fromEntries(rows.map((r) => [key(r), r.shipped_qty - r.received_qty])))
@@ -74,7 +96,7 @@ export function ReceiveTable({ rows, showPR, onDone }: { rows: ReceiveRow[]; sho
     }
   }
   return (
-    <Table rowKey={key} size="small" pagination={false} dataSource={rows} locale={{ emptyText: '没有要收的货' }} columns={[
+    <Table rowKey={key} size="small" pagination={pagination} dataSource={rows} locale={{ emptyText: '没有要收的货' }} columns={[
       ...(showPR ? [{ title: '申请', dataIndex: 'title', render: (v: string, r: ReceiveRow) => <Link to={`/purchase-requests/${r.pr_id}`}>{v || r.pr_no}</Link> }] : []),
       { title: '物料', dataIndex: 'material_name' },
       { title: '订购', dataIndex: 'quantity', align: 'right' as const, render: (v: number, r: ReceiveRow) => `${v}${r.unit ?? ''}` },

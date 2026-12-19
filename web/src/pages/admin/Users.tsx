@@ -2,7 +2,7 @@ import { Button, Card, Form, Input, Modal, Select, Space, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { api, success, type Page } from '../../api'
 import { useAuth } from '../../auth'
-import { StatusTag } from '../../components'
+import { StatusTag, usePaging } from '../../components'
 import { LEVEL_NAME, ROLE_NAME, type Role, type Supplier, type User } from '../../types'
 
 const USER_STATUS: Record<number, [string, string]> = { 1: ['启用', 'success'], 2: ['停用', 'default'] }
@@ -13,23 +13,23 @@ const levelOpts = [0, 1, 2, 3].map((l) => ({ value: l, label: l ? LEVEL_NAME[l] 
 export default function Users() {
   const { user: me } = useAuth()
   const [q, setQ] = useState('')
-  const [page, setPage] = useState(1)
   const [data, setData] = useState<Page<User>>()
+  const pg = usePaging(data?.total, '人')
   const [editing, setEditing] = useState<Partial<User> | null>(null)
-  const load = () => api<Page<User>>('GET', `/users?page=${page}&size=10&q=${encodeURIComponent(q)}`).then(setData)
+  const load = () => api<Page<User>>('GET', `/users?page=${pg.page}&size=${pg.size}&q=${encodeURIComponent(q)}`).then(setData)
   useEffect(() => {
     load()
-  }, [page, q])
+  }, [pg.page, pg.size, q])
 
   return (
     <Card title="用户管理" extra={
       <Space>
-        <Input.Search placeholder="用户名或姓名" allowClear onSearch={(v) => { setQ(v); setPage(1) }} style={{ width: 200 }} />
+        <Input.Search placeholder="用户名或姓名" allowClear onSearch={(v) => { setQ(v); pg.setPage(1) }} style={{ width: 200 }} />
         <Button type="primary" onClick={() => setEditing({ role: 'requester', approval_level: 0 })}>新建用户</Button>
       </Space>
     }>
       <Table rowKey="id" dataSource={data?.list} loading={!data}
-        pagination={{ current: page, pageSize: 10, total: data?.total, onChange: setPage, showTotal: (t) => `共 ${t} 人` }}
+        pagination={pg.props}
         columns={[
           { title: '用户名', dataIndex: 'username' },
           { title: '姓名', dataIndex: 'real_name' },

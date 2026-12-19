@@ -2,7 +2,7 @@ import { Button, Card, Form, Input, InputNumber, Modal, Space, Table } from 'ant
 import { useEffect, useState } from 'react'
 import { api, success, type Page } from '../api'
 import { useAuth } from '../auth'
-import { StatusTag } from '../components'
+import { StatusTag, usePaging } from '../components'
 import PriceHistory from './PriceHistory'
 import { money, type Material } from '../types'
 
@@ -13,14 +13,14 @@ const MAT_STATUS: Record<number, [string, string]> = { 1: ['启用', 'success'],
 export default function Materials() {
   const { can } = useAuth()
   const [q, setQ] = useState('')
-  const [page, setPage] = useState(1)
   const [data, setData] = useState<Page<Material>>()
+  const pg = usePaging(data?.total)
   const [creating, setCreating] = useState(false)
   const [history, setHistory] = useState<Material>()
-  const load = () => api<Page<Material>>('GET', `/materials?page=${page}&size=10&q=${encodeURIComponent(q)}`).then(setData)
+  const load = () => api<Page<Material>>('GET', `/materials?page=${pg.page}&size=${pg.size}&q=${encodeURIComponent(q)}`).then(setData)
   useEffect(() => {
     load()
-  }, [page, q])
+  }, [pg.page, pg.size, q])
 
   const setSt = async (m: Material, to: number) => {
     await api('PATCH', `/materials/${m.id}/status`, { status: to })
@@ -30,12 +30,12 @@ export default function Materials() {
   return (
     <Card title="物料" extra={
       <Space>
-        <Input.Search placeholder="搜物料，如：显示屏 27寸" allowClear onSearch={(v) => { setQ(v.trim()); setPage(1) }} style={{ width: 260 }} />
+        <Input.Search placeholder="搜物料，如：显示屏 27寸" allowClear onSearch={(v) => { setQ(v.trim()); pg.setPage(1) }} style={{ width: 260 }} />
         {can('material:write') && <Button type="primary" onClick={() => setCreating(true)}>新建物料</Button>}
       </Space>
     }>
       <Table rowKey="id" dataSource={data?.list} loading={!data}
-        pagination={{ current: page, pageSize: 10, total: data?.total, onChange: setPage, showTotal: (t) => `共 ${t} 条` }}
+        pagination={pg.props}
         columns={[
           { title: '编码', dataIndex: 'code' },
           { title: '名称', dataIndex: 'name' },

@@ -2,7 +2,7 @@ import { Descriptions, Modal, Table, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
-import { Pill } from '../components'
+import { Pill, SHORT_PAGES } from '../components'
 import { fmtTime, money, type MaterialQuotes } from '../types'
 
 type Point = { po_no?: string; supplier_name?: string; unit_price: string; quantity: number; created_at: string }
@@ -38,7 +38,7 @@ export default function PriceHistory({ materialID, name, onClose }: { materialID
         </>
       )}
       <Typography.Title level={5} style={{ marginTop: 16 }}>历史成交价（最近 20 次）</Typography.Title>
-      <Table rowKey={(r, i) => `${r.created_at}-${i}`} size="small" loading={!list} dataSource={list} pagination={false} locale={{ emptyText: '还没有成交记录' }} columns={[
+      <Table rowKey={(r, i) => `${r.created_at}-${i}`} size="small" loading={!list} dataSource={list} pagination={SHORT_PAGES} locale={{ emptyText: '还没有成交记录' }} columns={[
         ...(seesSuppliers ? [{ title: '订单号', dataIndex: 'po_no' }, { title: '供应商', dataIndex: 'supplier_name' }] : []),
         { title: '单价', dataIndex: 'unit_price', align: 'right' as const, render: money },
         { title: '数量', dataIndex: 'quantity', align: 'right' as const },

@@ -1,13 +1,13 @@
 // 异常交易扫描（审批人、管理员）：点"开始扫描" → 后端挑出价格偏离大的成交 → DeepSeek 查数据调研、给结论和依据。
 // 页面上的价格、百分比、"引入人是不是采购员"都是数据库里的；结论、风险、依据的文字是 DeepSeek 写的。
 import { AlertFilled, CheckCircleFilled, DownOutlined, FireFilled, TeamOutlined, WalletFilled } from '@ant-design/icons'
-import { App, Button, Card, Empty, Progress, Segmented, Table } from 'antd'
+import { App, Button, Card, Empty, Pagination, Progress, Segmented, Table } from 'antd'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, getToken, readSSE } from '../api'
 import { useAuth } from '../auth'
-import { CountUp, IconTile, Pill } from '../components'
+import { CountUp, IconTile, Pill, SHORT_PAGES } from '../components'
 import type { Tint } from '../theme'
 import { fmtTime, money } from '../types'
 
@@ -35,6 +35,7 @@ export default function PriceScan() {
   const [scan, setScan] = useState<Scan | null>() // undefined = 正在读，null = 还没扫过
   const [live, setLive] = useState<Live | null>(null) // 正在扫描时的进度
   const [tab, setTab] = useState<'bad' | 'ok'>('bad')
+  const [page, setPage] = useState(1) // 结果卡片每页 10 笔
   useEffect(() => {
     api<Scan | null>('GET', '/price-scans/latest').then(setScan, () => setScan(null))
   }, [])
@@ -58,6 +59,7 @@ export default function PriceScan() {
           setScan(e.data!)
           message.success(`扫描完成，发现 ${e.data!.items.filter((i) => i.verdict === 1).length} 笔异常`)
           setTab('bad')
+          setPage(1)
         }
       })
       if (!finished) throw new Error('连接断了。扫描可能还在后台进行，过一两分钟刷新页面看结果')
@@ -106,7 +108,7 @@ export default function PriceScan() {
           </div>
           {abnormal.length > 0 && <Suppliers items={abnormal} />}
           <Card title="调研结果" size="small" extra={
-            <Segmented value={tab} onChange={(v) => setTab(v as 'bad' | 'ok')}
+            <Segmented value={tab} onChange={(v) => { setTab(v as 'bad' | 'ok'); setPage(1) }}
               options={[{ label: `需要处理 ${bad.length}`, value: 'bad' }, { label: `判为正常 ${ok.length}`, value: 'ok' }]} />
           }>
             <span className="deal-meta">
@@ -115,7 +117,8 @@ export default function PriceScan() {
             </span>
           </Card>
           {list.length === 0 && <Card><Empty description={tab === 'bad' ? '没有发现异常交易' : '没有判为正常的'} /></Card>}
-          {list.map((it) => <DealCard key={it.id} it={it} deals={scan.deals.filter((d) => d.material_id === it.material_id)} />)}
+          {list.slice((page - 1) * 10, page * 10).map((it) => <DealCard key={it.id} it={it} deals={scan.deals.filter((d) => d.material_id === it.material_id)} />)}
+          {list.length > 10 && <Pagination align="end" current={page} pageSize={10} total={list.length} onChange={setPage} showSizeChanger={false} showTotal={(t) => `共 ${t} 笔`} />}
         </>
       )}
     </div>
@@ -139,7 +142,7 @@ function Suppliers({ items }: { items: Item[] }) {
   })).sort((a, b) => b.self - a.self || b.n - a.n)
   return (
     <Card title="供应商关联" size="small">
-      <Table rowKey="supplier_id" size="small" pagination={false} dataSource={rows} columns={[
+      <Table rowKey="supplier_id" size="small" pagination={SHORT_PAGES} dataSource={rows} columns={[
         { title: '供应商', dataIndex: 'supplier_name' },
         { title: '引入人', dataIndex: 'introduced_by', render: (v) => v || '-' },
         { title: '审核人', dataIndex: 'reviewed_by', render: (v) => v || '-' },

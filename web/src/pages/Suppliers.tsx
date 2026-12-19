@@ -2,7 +2,7 @@ import { Button, Card, Form, Input, Modal, Select, Space, Table } from 'antd'
 import { useEffect, useState } from 'react'
 import { api, success, type Page } from '../api'
 import { useAuth } from '../auth'
-import { StatusTag } from '../components'
+import { StatusTag, usePaging } from '../components'
 import { SUPPLIER_STATUS, fmtTime, type Supplier } from '../types'
 
 // 供应商：采购员引入（待审核）→ 管理员准入审核（通过 = 启用 / 驳回）→ 启用的才能下单；管理员可以停用、重新启用。
@@ -12,13 +12,13 @@ export default function Suppliers({ reviewMode }: { reviewMode?: boolean }) {
   const internal = can('supplier:create') || can('supplier:review') // 采购员、管理员
   const [status, setStatus] = useState<number>(reviewMode ? 1 : 0)
   const [q, setQ] = useState('')
-  const [page, setPage] = useState(1)
   const [data, setData] = useState<Page<Supplier>>()
+  const pg = usePaging(data?.total, '家')
   const [editing, setEditing] = useState<Partial<Supplier> | null>(null)
-  const load = () => api<Page<Supplier>>('GET', `/suppliers?page=${page}&size=10&status=${status}&q=${encodeURIComponent(q)}`).then(setData)
+  const load = () => api<Page<Supplier>>('GET', `/suppliers?page=${pg.page}&size=${pg.size}&status=${status}&q=${encodeURIComponent(q)}`).then(setData)
   useEffect(() => {
     load()
-  }, [page, status, q])
+  }, [pg.page, pg.size, status, q])
 
   const review = (s: Supplier, pass: boolean) => {
     let note = ''
@@ -41,14 +41,14 @@ export default function Suppliers({ reviewMode }: { reviewMode?: boolean }) {
   return (
     <Card title={reviewMode ? '供应商准入审核' : '供应商'} extra={
       <Space>
-        <Input.Search placeholder="按名称搜" allowClear onSearch={(v) => { setQ(v); setPage(1) }} style={{ width: 200 }} />
-        <Select value={status} onChange={(v) => { setStatus(v); setPage(1) }} style={{ width: 110 }}
+        <Input.Search placeholder="按名称搜" allowClear onSearch={(v) => { setQ(v); pg.setPage(1) }} style={{ width: 200 }} />
+        <Select value={status} onChange={(v) => { setStatus(v); pg.setPage(1) }} style={{ width: 110 }}
           options={[{ value: 0, label: '全部状态' }, ...[1, 2, 3, 4].map((s) => ({ value: s, label: SUPPLIER_STATUS[s][0] }))]} />
         {can('supplier:create') && <Button type="primary" onClick={() => setEditing({})}>引入供应商</Button>}
       </Space>
     }>
       <Table rowKey="id" dataSource={data?.list} loading={!data}
-        pagination={{ current: page, pageSize: 10, total: data?.total, onChange: setPage }}
+        pagination={pg.props}
         columns={[
           { title: '编码', dataIndex: 'code' },
           { title: '名称', dataIndex: 'name' },

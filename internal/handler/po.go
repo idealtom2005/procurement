@@ -158,7 +158,8 @@ func (h *POHandler) CreateInvoice(c *gin.Context) {
 	ok(c, inv)
 }
 
-// List GET /purchase-orders?status=0&page=1&size=20（6-1）：status 不传就是全部，0 是待下单
+// List GET /purchase-orders?status=0&page=1&size=20（6-1）：status 不传就是全部，0 是待下单；
+// todo=ship 只要没发完货的、todo=invoice 只要有货没开票的（供应商的待办）
 func (h *POHandler) List(c *gin.Context) {
 	page, size := pageArgs(c)
 	var status *model.POStatus
@@ -171,7 +172,12 @@ func (h *POHandler) List(c *gin.Context) {
 		st := model.POStatus(n)
 		status = &st
 	}
-	list, total, err := h.svc.ListPO(c.Request.Context(), caller(c), status, page, size)
+	todo := c.Query("todo")
+	if todo != "" && todo != repository.TodoShip && todo != repository.TodoInvoice {
+		fail(c, apperr.BadRequest("todo 只能是 ship 或 invoice"))
+		return
+	}
+	list, total, err := h.svc.ListPO(c.Request.Context(), caller(c), status, todo, page, size)
 	if err != nil {
 		fail(c, err)
 		return
@@ -274,12 +280,13 @@ func (h *POHandler) Pay(c *gin.Context) {
 	ok(c, nil)
 }
 
-// Receivable GET /receipts/todo（6-1）：申请人待收货的物料
+// Receivable GET /receipts/todo?page=1&size=20（6-1）：申请人待收货的物料
 func (h *POHandler) Receivable(c *gin.Context) {
-	list, err := h.svc.Receivable(c.Request.Context(), caller(c))
+	page, size := pageArgs(c)
+	list, total, err := h.svc.Receivable(c.Request.Context(), caller(c), page, size)
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	ok(c, gin.H{"list": list})
+	okList(c, list, total, page, size)
 }

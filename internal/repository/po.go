@@ -191,10 +191,17 @@ func (r *SupplierRepository) Update(ctx context.Context, id uint64, name, contac
 
 // ---------- 6-1 订单列表、订单详情带收货和发票、发票详情 ----------
 
+// 供应商订单列表的待办筛选
+const (
+	TodoShip    = "ship"
+	TodoInvoice = "invoice"
+)
+
 // ListPO 订单列表，按创建时间倒序。requesterID 不为 0 时只要这个人申请的（数据权限：申请人只看自己的）；
 // supplierID 不为 0 时只要发给这家的（6-1：供应商只看自己的）；
-// status 为 nil 时不按状态过滤（待下单的状态是 0，所以用指针区分"没传"和"传了 0"）。
-func (r *PORepository) ListPO(ctx context.Context, requesterID, supplierID uint64, status *model.POStatus, page, size int) ([]model.PurchaseOrder, int64, error) {
+// status 为 nil 时不按状态过滤（待下单的状态是 0，所以用指针区分"没传"和"传了 0"）；
+// todo 是供应商的待办：ship = 还有物料没发完，invoice = 有收了货还没开票的，空 = 不过滤。
+func (r *PORepository) ListPO(ctx context.Context, requesterID, supplierID uint64, status *model.POStatus, todo string, page, size int) ([]model.PurchaseOrder, int64, error) {
 	db := r.db.WithContext(ctx).Model(&model.PurchaseOrder{})
 	if requesterID != 0 {
 		db = db.Joins("JOIN purchase_request pr ON pr.id = purchase_order.pr_id").Where("pr.requester_id = ?", requesterID)
@@ -204,6 +211,13 @@ func (r *PORepository) ListPO(ctx context.Context, requesterID, supplierID uint6
 	}
 	if status != nil {
 		db = db.Where("purchase_order.status = ?", *status)
+	}
+	switch todo {
+	case TodoShip:
+		db = db.Where("purchase_order.status IN ? AND EXISTS (SELECT 1 FROM po_item i WHERE i.po_id = purchase_order.id AND i.shipped_qty < i.quantity)",
+			[]model.POStatus{model.POWaiting, model.POPartial, model.POReceived})
+	case TodoInvoice:
+		db = db.Where("EXISTS (SELECT 1 FROM po_item i WHERE i.po_id = purchase_order.id AND i.invoiced_qty < i.received_qty)")
 	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
@@ -256,17 +270,24 @@ type ReceivableRow struct {
 	ReceivedQty  uint32 `json:"received_qty"`
 }
 
-// ListReceivable 某个申请人还没收完的物料（已下单、已收 < 订购），按申请从新到旧。
+// ListReceivable 某个申请人还没收完的物料（已下单、已收 < 订购），分页。
+// 现在就能收的（已发 > 已收）排在前面，其余等供应商发货；同一类里按申请从新到旧。
 // 一个物料只在一张订单里，所以按订单行列出来就是按物料列出来；申请人不用知道拆成了几张订单。
-func (r *PORepository) ListReceivable(ctx context.Context, requesterID uint64) ([]ReceivableRow, error) {
-	list := []ReceivableRow{}
-	err := r.db.WithContext(ctx).Table("po_item pi").
-		Select("pr.id AS pr_id, pr.pr_no, pr.title, pi.material_id, pi.material_name, pi.spec, pi.unit, pi.quantity, pi.shipped_qty, pi.received_qty").
+func (r *PORepository) ListReceivable(ctx context.Context, requesterID uint64, page, size int) ([]ReceivableRow, int64, error) {
+	db := r.db.WithContext(ctx).Table("po_item pi").
 		Joins("JOIN purchase_order po ON po.id = pi.po_id").
 		Joins("JOIN purchase_request pr ON pr.id = po.pr_id").
 		Where("pr.requester_id = ? AND po.status IN ? AND pi.received_qty < pi.quantity",
-			requesterID, []model.POStatus{model.POWaiting, model.POPartial}).
-		Order("pr.id DESC, pi.id").Limit(200).
+			requesterID, []model.POStatus{model.POWaiting, model.POPartial})
+	var total int64
+	// Session：后面 Count 和 Scan 各用一份，Count 改过的 SELECT 不会带到 Scan 里
+	db = db.Session(&gorm.Session{})
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	list := []ReceivableRow{}
+	err := db.Select("pr.id AS pr_id, pr.pr_no, pr.title, pi.material_id, pi.material_name, pi.spec, pi.unit, pi.quantity, pi.shipped_qty, pi.received_qty").
+		Order("pi.shipped_qty > pi.received_qty DESC, pr.id DESC, pi.id").Offset((page - 1) * size).Limit(size).
 		Scan(&list).Error
-	return list, err
+	return list, total, err
 }

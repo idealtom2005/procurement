@@ -1,7 +1,7 @@
 import { Button, Card, Form, InputNumber, Modal, Select, Space, Table } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { api, success, type Page } from '../api'
-import { StatusTag } from '../components'
+import { StatusTag, usePaging } from '../components'
 import { fmtTime, money, type Material, type Quote } from '../types'
 
 const QUOTE_STATUS: Record<number, [string, string]> = { 1: ['有效', 'success'], 2: ['已下架', 'default'] }
@@ -9,13 +9,13 @@ const QUOTE_STATUS: Record<number, [string, string]> = { 1: ['有效', 'success'
 // 供应商的"我的报价"：从公司物料库选物料、填价格（同一个物料再报一次就是改价），可以下架。
 // 只看得到自己家的报价；后端按账号绑定的供应商过滤，别家的 id 也改不了。
 export default function MyQuotes() {
-  const [page, setPage] = useState(1)
   const [data, setData] = useState<Page<Quote>>()
+  const pg = usePaging(data?.total)
   const [editing, setEditing] = useState<Partial<Quote> | null>(null)
-  const load = () => api<Page<Quote>>('GET', `/supplier-quotes?page=${page}&size=10`).then(setData)
+  const load = () => api<Page<Quote>>('GET', `/supplier-quotes?page=${pg.page}&size=${pg.size}`).then(setData)
   useEffect(() => {
     load()
-  }, [page])
+  }, [pg.page, pg.size])
   const setSt = async (q: Quote, to: number) => {
     await api('PATCH', `/supplier-quotes/${q.id}/status`, { status: to })
     success(`${q.material_name} 的报价已${to === 1 ? '上架' : '下架'}`)
@@ -24,7 +24,7 @@ export default function MyQuotes() {
   return (
     <Card title="我的报价" extra={<Button type="primary" onClick={() => setEditing({})}>新增报价</Button>}>
       <Table rowKey="id" dataSource={data?.list} loading={!data}
-        pagination={{ current: page, pageSize: 10, total: data?.total, onChange: setPage, showTotal: (t) => `共 ${t} 条` }}
+        pagination={pg.props}
         columns={[
           { title: '物料', dataIndex: 'material_name', render: (v, r) => `${v} ${r.material_spec ?? ''}` },
           { title: '报价', dataIndex: 'price', align: 'right', render: (v, r) => `${money(v)}/${r.material_unit ?? ''}` },

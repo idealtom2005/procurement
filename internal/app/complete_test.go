@@ -530,7 +530,7 @@ func TestShipReceiveInvoicePay(t *testing.T) {
 			ReceivedQty int `json:"received_qty"`
 		}
 	}
-	data(t, e.expect(t, "zhangsan", "GET", "/receipts/todo", nil, 200), &todo)
+	data(t, e.expect(t, "zhangsan", "GET", "/receipts/todo?size=100", nil, 200), &todo)
 	found := false
 	for _, x := range todo.List {
 		if x.PRID == id {
@@ -552,14 +552,24 @@ func TestShipReceiveInvoicePay(t *testing.T) {
 	var mine struct {
 		List []struct{ ID uint64 }
 	}
-	data(t, e.expect(t, "huaxin", "GET", "/purchase-orders?size=100", nil, 200), &mine)
+	data(t, e.expect(t, "huaxin", "GET", "/purchase-orders?todo=ship&size=100", nil, 200), &mine)
 	found = false
 	for _, x := range mine.List {
 		found = found || x.ID == po.ID
 	}
 	if !found {
-		t.Fatal("华信的订单列表里应该有这张单")
+		t.Fatal("华信的待发货列表里应该有这张单")
 	}
+	// 收了 12 台、一张票没开，也在待开票里；todo 写错了返回 400
+	data(t, e.expect(t, "huaxin", "GET", "/purchase-orders?todo=invoice&size=100", nil, 200), &mine)
+	found = false
+	for _, x := range mine.List {
+		found = found || x.ID == po.ID
+	}
+	if !found {
+		t.Fatal("华信的待开票列表里应该有这张单")
+	}
+	e.expect(t, "huaxin", "GET", "/purchase-orders?todo=xxx", nil, 400)
 
 	// 开票：采购员不能再录发票；华信开 20 台（只收了 12）→ 有差异
 	invNo := fmt.Sprintf("INV%d", time.Now().UnixNano()%1e9)
@@ -589,6 +599,23 @@ func TestShipReceiveInvoicePay(t *testing.T) {
 	if st := ship("huaxin", 8); st != 200 {
 		t.Fatalf("华信再发 8 台应该成功，实际 %d", st)
 	}
+	// 待收货分页：现在就能收的（刚又发了 8 台）排在第一行；每页只给要的条数，总数不变
+	var paged struct {
+		List []struct {
+			PRID uint64 `json:"pr_id"`
+		}
+		Total int
+	}
+	data(t, e.expect(t, "zhangsan", "GET", "/receipts/todo?page=1&size=1", nil, 200), &paged)
+	if len(paged.List) != 1 || paged.List[0].PRID != id {
+		t.Fatalf("能收的应该排在第一行，且一页只有 1 条：%+v", paged)
+	}
+	total := paged.Total
+	data(t, e.expect(t, "zhangsan", "GET", fmt.Sprintf("/receipts/todo?page=%d&size=1", total+1), nil, 200), &paged)
+	if len(paged.List) != 0 || paged.Total != total {
+		t.Fatalf("超过最后一页应该是空列表、总数不变：%+v", paged)
+	}
+
 	if st := recv(8); st != 200 {
 		t.Fatalf("张三再收 8 台应该成功，实际 %d", st)
 	}
