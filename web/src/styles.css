@@ -141,6 +141,13 @@ textarea { resize: none !important; overflow-y: auto; }
 .ant-dropdown-menu { border-radius: 18px !important; padding: 6px !important; }
 .ant-dropdown-menu-item { border-radius: 12px !important; }
 
+/* 下一步该谁做什么 */
+.next-step { display: flex; align-items: baseline; gap: 10px; padding: 10px 16px; margin-bottom: 16px; border-radius: 16px; background: #eaf2ff; color: #17438f; line-height: 1.6; }
+.next-step.mine { background: #ffefd8; color: #7a4100; }
+.next-step.end { background: #dcf5e6; color: #11683a; }
+.title-hint { margin-left: 12px; padding: 4px 12px; border-radius: 999px; background: #ffefd8; color: #8f4c00; font-size: 13px; font-weight: 500; vertical-align: 2px; transition: background .2s; }
+.title-hint:hover { background: #ffe2b8; }
+
 /* ---------- 看板 ---------- */
 .dash { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); }
 .stat { grid-column: span 3; display: grid; gap: 4px; text-align: left; padding: 18px 20px; border-radius: 24px; border: 1px solid rgba(255, 255, 255, .9); box-shadow: 0 8px 28px rgba(48, 60, 110, .08); background: linear-gradient(150deg, var(--tint), rgba(255, 255, 255, .85) 78%); transition: transform .4s var(--spring), box-shadow .3s; }

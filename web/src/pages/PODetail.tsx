@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, idemKey, success } from '../api'
 import { useAuth } from '../auth'
 import { matchMessage, Pill, StatusTag } from '../components'
+import { NextStep, poStep } from '../nextStep'
 import PriceHistory from './PriceHistory'
 import { MATCH_STATUS, PAY_STATUS, PO_STATUS, fmtTime, money, type Invoice, type MaterialQuotes, type PO } from '../types'
 
@@ -45,6 +46,7 @@ export default function PODetail() {
           {canInvoice && <Button onClick={() => setModal('invoice')}>开发票</Button>}
         </Space>
       }>
+        <NextStep step={poStep(po, can)} />
         <Descriptions column={3} items={[
           { label: '申请', children: isSupplier ? po.pr_title : <Link to={`/purchase-requests/${po.pr_id}`}>{po.pr_title || po.pr_no}</Link> },
           { label: '供应商', children: po.supplier_name || '（待选）' },

@@ -41,7 +41,8 @@ export default function SupplierOrders() {
     { title: '下单时间', dataIndex: 'created_at', render: fmtTime },
   ]
   return (
-    <Card title="我的订单" extra={
+    <Card title={<>我的订单{tab === 'ship' && !!counts.invoice && (
+      <button className="title-hint" onClick={() => { setTab('invoice'); pg.setPage(1) }}>有 {counts.invoice} 张已收货、等你开发票</button>)}</>} extra={
       <Segmented value={tab} onChange={(v) => { setTab(v as Tab); pg.setPage(1) }}
         options={TABS.map(([t, name]) => ({ label: `${name} ${counts[t] ?? ''}`, value: t }))} />
     }>

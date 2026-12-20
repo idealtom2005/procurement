@@ -116,7 +116,8 @@ export function ReceiveTable({ rows, showPR, onDone, pagination = false }: {
     try {
       await api('POST', `/purchase-requests/${r.pr_id}/receipts`, { items: [{ material_id: r.material_id, quantity: qty[k] }] },
         { 'Idempotency-Key': idem.get(k)! })
-      success(`收货成功：${r.material_name} ${qty[k]}${r.unit ?? ''}`)
+      const all = r.received_qty + qty[k] >= r.quantity
+      success(`收货成功：${r.material_name} ${qty[k]}${r.unit ?? ''}${all ? '，已收齐。下一步等供应商开发票' : ''}`)
       onDone()
     } finally {
       setBusy('')

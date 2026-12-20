@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, success } from '../api'
 import { useAuth } from '../auth'
 import { Pill, ReceiveTable, StatusTag } from '../components'
+import { NextStep, prStep } from '../nextStep'
 import { APPROVAL_STATUS, LEVEL_NAME, PO_STATUS, PR_STATUS, fmtTime, money, type PR } from '../types'
 
 export default function PRDetail() {
@@ -50,6 +51,7 @@ export default function PRDetail() {
           )}
         </Space>
       }>
+        <NextStep step={prStep(pr, { id: user!.id, level: user!.approval_level, can })} />
         <Descriptions column={3} items={[
           { label: '标题', children: pr.title },
           { label: '申请人', children: pr.requester_name },
