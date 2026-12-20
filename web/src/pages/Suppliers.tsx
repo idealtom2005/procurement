@@ -24,7 +24,7 @@ export default function Suppliers({ reviewMode }: { reviewMode?: boolean }) {
     let note = ''
     Modal.confirm({
       title: `${pass ? '通过' : '驳回'}「${s.name}」的准入`,
-      content: <Input.TextArea placeholder={pass ? '审核意见（可不填）' : '驳回原因（必填）'} onChange={(e) => (note = e.target.value)} />,
+      content: <Input.TextArea rows={3} placeholder={pass ? '审核意见（可不填）' : '驳回原因（必填）'} onChange={(e) => (note = e.target.value)} />,
       onOk: async () => {
         await api('POST', `/suppliers/${s.id}/${pass ? 'approve' : 'reject'}`, { comment: note })
         success(pass ? `${s.name} 已通过准入` : `${s.name} 已驳回`)

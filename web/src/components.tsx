@@ -20,7 +20,7 @@ export function usePaging(total: number | undefined, unit = '条') {
   return {
     page, size, setPage,
     props: {
-      current: page, pageSize: size, total, showSizeChanger: (total ?? 0) > 10, pageSizeOptions: [10, 20, 50], showTotal: (t: number) => `共 ${t} ${unit}`,
+      current: page, pageSize: size, total, showSizeChanger: (total ?? 0) > 10, showQuickJumper: (total ?? 0) > size, pageSizeOptions: [10, 20, 50], showTotal: (t: number) => `共 ${t} ${unit}`,
       onChange: (p: number, s: number) => { setPage(s === size ? p : 1); setSize(s) }, // 改了每页条数就回到第 1 页
     } satisfies TablePaginationConfig,
   }

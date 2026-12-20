@@ -136,14 +136,26 @@ func (h *PRHandler) List(c *gin.Context) {
 	ok(c, gin.H{"list": list, "total": total, "page": page, "size": size})
 }
 
-// Todo GET /approvals/todo
+// Todo GET /approvals/todo?page=1&size=20
 func (h *PRHandler) Todo(c *gin.Context) {
-	list, err := h.svc.Todo(c.Request.Context(), caller(c))
+	page, size := pageArgs(c)
+	list, total, err := h.svc.Todo(c.Request.Context(), caller(c), page, size)
 	if err != nil {
 		fail(c, err)
 		return
 	}
-	ok(c, gin.H{"list": list, "total": len(list)})
+	okList(c, list, total, page, size)
+}
+
+// Done GET /approvals/done?page=1&size=20：我审批过的申请
+func (h *PRHandler) Done(c *gin.Context) {
+	page, size := pageArgs(c)
+	list, total, err := h.svc.Done(c.Request.Context(), caller(c), page, size)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	okList(c, list, total, page, size)
 }
 
 // action / actionWithComment：提交、通过、驳回的 handler 都是"取 id → 调 service → 返回"，

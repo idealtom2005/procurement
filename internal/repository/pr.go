@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"time"
 
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -156,15 +158,51 @@ func (r *PRRepository) List(ctx context.Context, v Viewer, page, size int) ([]mo
 	return list, total, err
 }
 
-// ListTodo 待我审批：轮到我这个级别、还没人审的申请。走 approval_record 的 idx_level_status。
-func (r *PRRepository) ListTodo(ctx context.Context, level int8) ([]model.PurchaseRequest, error) {
-	var list []model.PurchaseRequest
-	err := r.db.WithContext(ctx).
+// ListTodo 待我审批：轮到我这个级别、还没人审的申请，从新到旧分页。走 approval_record 的 idx_level_status。
+func (r *PRRepository) ListTodo(ctx context.Context, level int8, page, size int) ([]model.PurchaseRequest, int64, error) {
+	db := r.db.WithContext(ctx).Model(&model.PurchaseRequest{}).
 		Joins("JOIN approval_record ar ON ar.pr_id = purchase_request.id").
 		Where("ar.required_level = ? AND ar.status = ?", level, model.ApprovalPending).
-		Order("purchase_request.id").
-		Find(&list).Error
-	return list, err
+		Session(&gorm.Session{}) // 下面 Count 和 Find 各用一份条件，互不影响
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	list := []model.PurchaseRequest{}
+	err := db.Order("purchase_request.id DESC").Offset((page - 1) * size).Limit(size).Find(&list).Error
+	return list, total, err
+}
+
+// DoneRow "我已审批"的一行：哪张申请、我批的结果和意见，加上申请现在走到哪了。
+type DoneRow struct {
+	RecordID      uint64               `json:"record_id"` // 驳回后重新提交的申请会审不止一次，不能拿申请 id 当行的 key
+	ID            uint64               `json:"id"`
+	PRNo          string               `json:"pr_no" gorm:"column:pr_no"`
+	Title         string               `json:"title"`
+	RequesterName string               `json:"requester_name"`
+	TotalAmount   decimal.Decimal      `json:"total_amount"`
+	Status        model.PRStatus       `json:"status"`
+	Result        model.ApprovalStatus `json:"result"` // 2 通过 3 驳回
+	Comment       string               `json:"comment"`
+	ActedAt       *time.Time           `json:"acted_at"`
+}
+
+// ListDone 我已审批：我本人点过通过或驳回的，最近审的在前。走 approval_record 的 idx_approver。
+func (r *PRRepository) ListDone(ctx context.Context, approverID uint64, page, size int) ([]DoneRow, int64, error) {
+	db := r.db.WithContext(ctx).Table("approval_record ar").
+		Joins("JOIN purchase_request pr ON pr.id = ar.pr_id").
+		Joins("LEFT JOIN user u ON u.id = pr.requester_id").
+		Where("ar.approver_id = ? AND ar.status IN ?", approverID, []model.ApprovalStatus{model.ApprovalPassed, model.ApprovalRejected}).
+		Session(&gorm.Session{})
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	list := []DoneRow{}
+	err := db.Select(`ar.id AS record_id, pr.id, pr.pr_no, pr.title, COALESCE(u.real_name, '') AS requester_name, pr.total_amount, pr.status,
+			ar.status AS result, ar.comment, ar.acted_at`).
+		Order("ar.acted_at DESC, ar.id DESC").Offset((page - 1) * size).Limit(size).Scan(&list).Error
+	return list, total, err
 }
 
 // MaterialRepository：按 id 查物料；4-9 加了按关键字搜。

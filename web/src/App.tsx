@@ -1,6 +1,6 @@
 // 路由表和整体布局：左边菜单（按权限点显示）、中间页面、右边"采购助手"面板。
 import {
-  AccountBookFilled, AppstoreFilled, AuditOutlined, CarFilled, ContainerFilled, DashboardFilled, DownOutlined, FileTextFilled, InboxOutlined,
+  AccountBookFilled, AppstoreFilled, AuditOutlined, CarFilled, CheckSquareFilled, ContainerFilled, DashboardFilled, DownOutlined, FileTextFilled, InboxOutlined,
   LogoutOutlined, PlusOutlined, RadarChartOutlined, SafetyCertificateFilled, ShopFilled, ShoppingFilled, StarFilled, TagsFilled, TeamOutlined,
 } from '@ant-design/icons'
 import { Button, Dropdown, Menu } from 'antd'
@@ -16,7 +16,7 @@ import Login from './pages/Login'
 import PRList from './pages/PRList'
 import PRForm from './pages/PRForm'
 import PRDetail from './pages/PRDetail'
-import Todo from './pages/Todo'
+import Todo, { Done } from './pages/Todo'
 import POList from './pages/POList'
 import PODetail from './pages/PODetail'
 import InvoiceDetail from './pages/InvoiceDetail'
@@ -39,6 +39,7 @@ const MENU: { key: string; label: string; icon: ReactNode; tint: Tint; perm: str
   { key: '/purchase-requests', label: '采购申请', icon: <FileTextFilled />, tint: 'orange', perm: 'pr:read', group: '业务' },
   { key: '/purchase-requests/new', label: '新建申请', icon: <PlusOutlined />, tint: 'blue', perm: 'pr:create', group: '业务' },
   { key: '/approvals/todo', label: '待我审批', icon: <AuditOutlined />, tint: 'pink', perm: 'pr:approve', group: '业务' },
+  { key: '/approvals/done', label: '我已审批', icon: <CheckSquareFilled />, tint: 'green', perm: 'pr:approve', group: '业务' },
   { key: '/receipts/todo', label: '待我收货', icon: <InboxOutlined />, tint: 'teal', perm: 'receipt:confirm', group: '业务' },
   { key: '/purchase-orders/pending', label: '待下单', icon: <ShoppingFilled />, tint: 'pink', perm: 'po:write', group: '业务' },
   // 申请人在申请详情里按物料收货、供应商用"我的订单"，都不看这个全量订单列表
@@ -146,6 +147,7 @@ export default function App() {
             <Route path="/purchase-requests/:id" element={<PRDetail />} />
             <Route path="/purchase-requests/:id/edit" element={<PRForm />} />
             <Route path="/approvals/todo" element={<Todo />} />
+            <Route path="/approvals/done" element={<Done />} />
             <Route path="/purchase-orders/pending" element={<POList key="pending" fixedStatus={0} title="待下单" />} />
             <Route path="/purchase-orders" element={<POList key="all" title="订单" />} />
             <Route path="/purchase-orders/:id" element={<PODetail />} />

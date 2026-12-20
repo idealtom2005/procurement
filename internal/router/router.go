@@ -62,6 +62,7 @@ func New(mode string, secret []byte, idem gin.HandlerFunc, h Handlers) *gin.Engi
 	authed.POST("/purchase-requests/:id/approve", mw.Require(auth.PermPRApprove), h.PR.Approve)
 	authed.POST("/purchase-requests/:id/reject", mw.Require(auth.PermPRApprove), h.PR.Reject)
 	authed.GET("/approvals/todo", mw.Require(auth.PermPRApprove), h.PR.Todo)
+	authed.GET("/approvals/done", mw.Require(auth.PermPRApprove), h.PR.Done)
 
 	// 订单、收货、发票
 	authed.POST("/purchase-orders", mw.Require(auth.PermPOWrite), idem, h.PO.Create)

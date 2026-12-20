@@ -327,6 +327,7 @@
 | GET | `/purchase-requests` | `pr:read` | 列表，按角色过滤（数据权限） |
 | GET | `/purchase-requests/:id` | `pr:read` | 详情：明细（含每个物料 已下单 / 已发 / 已收）、审批记录、拆出的几张订单 |
 | GET | `/approvals/todo` | `pr:approve` | 待我审批 |
+| GET | `/approvals/done` | `pr:approve` | 我已审批：我本人通过或驳回过的申请，带结果、意见、时间和申请现在的状态 |
 | POST | `/purchase-requests/:id/approve` | `pr:approve` | 通过（乐观锁）；最后一步通过时写一条消息，后台生成待下单 |
 | POST | `/purchase-requests/:id/reject` | `pr:approve` | 驳回，必须填意见 |
 | **订单、发货、收货** | | | |

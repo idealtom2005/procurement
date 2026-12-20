@@ -706,3 +706,46 @@ func TestDashboard(t *testing.T) {
 		t.Fatalf("近 30 天的最后一天应该是今天且至少 1 张，实际 %+v", last)
 	}
 }
+
+// 我已审批：只有本人批过的，带结果和意见；同级别的周八看不到李四批的；不是审批人 403。
+func TestApprovalsDone(t *testing.T) {
+	e := setup(t)
+	type row struct {
+		ID      uint64
+		Status  int
+		Result  int
+		Comment string
+	}
+	first := func(who string) row {
+		t.Helper()
+		var p struct {
+			List  []row
+			Total int
+		}
+		data(t, e.expect(t, who, "GET", "/approvals/done?page=1&size=1", nil, 200), &p)
+		if len(p.List) == 0 {
+			return row{}
+		}
+		if len(p.List) != 1 || p.Total < 1 {
+			t.Fatalf("size=1 应该只给 1 条：%+v", p)
+		}
+		return p.List[0]
+	}
+	id := e.submittedPR(t)
+	path := fmt.Sprintf("/purchase-requests/%d", id)
+	if first("lisi").ID == id {
+		t.Fatal("还没批的不该在已审批里")
+	}
+	e.expect(t, "lisi", "POST", path+"/approve", map[string]any{"comment": "按标准配置"}, 200)
+	if r := first("lisi"); r.ID != id || r.Result != 2 || r.Status != 2 || r.Comment != "按标准配置" {
+		t.Fatalf("李四批过的应该排第一：通过、申请还在审批中，实际 %+v", r)
+	}
+	if first("zhouba").ID == id {
+		t.Fatal("周八没批过这张，不该看到")
+	}
+	e.expect(t, "wangwu", "POST", path+"/reject", map[string]any{"comment": "超预算"}, 200)
+	if r := first("wangwu"); r.ID != id || r.Result != 3 || r.Status != 4 {
+		t.Fatalf("王五驳回的应该排第一，实际 %+v", r)
+	}
+	e.expect(t, "zhangsan", "GET", "/approvals/done", nil, 403)
+}

@@ -355,7 +355,7 @@ export default function AssistantPanel({ open, onClose }: { open: boolean; onClo
           placeholder="问点什么…"
           title="Enter 发送，Shift+Enter 换行"
           aria-label="问采购助手"
-          autoSize={{ minRows: 1, maxRows: 6 }}
+          autoSize={{ minRows: 1, maxRows: 3 }} // 超过 3 行在框里滚动，不把对话区越挤越小
         />
         <div className="composer-bar">
           <Select

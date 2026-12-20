@@ -1,4 +1,5 @@
-import { Button, Card, Form, Input, InputNumber, Select, Space, Typography } from 'antd'
+import { DeleteOutlined } from '@ant-design/icons'
+import { Button, Card, Form, Input, InputNumber, Select, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, success, type Page } from '../api'
@@ -72,7 +73,7 @@ export default function PRForm() {
   const loadPrice = async (row: number, name: number, mid: number) => {
     const q = await api<MaterialQuotes>('GET', `/materials/${mid}/quotes`)
     form.setFieldValue(['items', name, 'est_price'], q.avg_price ? Number(q.avg_price) : undefined)
-    setHints((h) => ({ ...h, [row]: q.avg_price ? `${q.quote_count} 家供应商报价的均价` : '' }))
+    setHints((h) => ({ ...h, [row]: q.avg_price ? `${q.quote_count} 家` : '' }))
     form.validateFields([['items', name, 'est_price']]).catch(() => {}) // 没报价时马上显示红字
   }
 
@@ -101,31 +102,30 @@ export default function PRForm() {
           <Input placeholder="如：研发部新员工显示器" />
         </Form.Item>
         <Form.Item name="reason" label="原因">
-          <Input.TextArea rows={2} />
+          <Input.TextArea rows={3} placeholder="为什么要买，审批人会看" />
         </Form.Item>
         <Form.List name="items">
           {(fields, { add, remove }) => (
             <>
-              {fields.map((f, i) => (
-                <Space key={f.key} align="start" wrap>
-                  <Form.Item label={i === 0 ? '物料' : undefined} name={[f.name, 'material_id']} rules={[{ required: true, message: '选物料' }]}>
+              {/* 表头只写一次，下面每个物料一行 */}
+              <div className="pr-line pr-line-head"><span>物料</span><span>数量</span><span>预估单价（各家报价的均价）</span><span>小计</span><span /></div>
+              {fields.map((f) => (
+                <div className="pr-line" key={f.key}>
+                  <Form.Item name={[f.name, 'material_id']} rules={[{ required: true, message: '选物料' }]}>
                     {/* f.key 是这一行不变的编号（删掉前面的行，f.name 会变，f.key 不变），按它存这一行的搜索结果和提示 */}
                     <Select showSearch={{ filterOption: false, onSearch: search(f.key) }} options={optionsFor(f.key, f.name)}
-                      style={{ width: 360 }} placeholder="输入关键字搜物料" listHeight={400} popupMatchSelectWidth={560}
+                      placeholder="输入关键字搜物料" listHeight={400} popupMatchSelectWidth={560} aria-label="物料"
                       notFoundContent="输入关键字搜索（只有供应商报过价的物料）" onChange={(mid) => loadPrice(f.key, f.name, mid)} />
                   </Form.Item>
-                  <Form.Item label={i === 0 ? '数量' : undefined} name={[f.name, 'quantity']} rules={[{ required: true, message: '数量' }]}>
-                    <InputNumber min={1} placeholder="数量" />
+                  <Form.Item name={[f.name, 'quantity']} rules={[{ required: true, message: '填数量' }]}>
+                    <InputNumber min={1} placeholder="数量" aria-label="数量" />
                   </Form.Item>
-                  <Form.Item label={i === 0 ? '预估单价（各家报价均价）' : undefined} name={[f.name, 'est_price']} extra={hints[f.key]}
-                    rules={[{ required: true, message: '这个物料还没有供应商报价，不能申请' }]}>
-                    <InputNumber disabled precision={2} placeholder="选物料后自动带出" style={{ width: 160 }} />
+                  <Form.Item name={[f.name, 'est_price']} rules={[{ required: true, message: '还没有供应商报价，不能申请' }]}>
+                    <InputNumber disabled precision={2} placeholder="选物料后带出" aria-label="预估单价" suffix={hints[f.key]} />
                   </Form.Item>
-                  <Form.Item label={i === 0 ? '小计' : undefined}>
-                    <span style={{ display: 'inline-block', width: 120 }}>{money(String(lineAmount(items?.[f.name])))}</span>
-                  </Form.Item>
-                  {fields.length > 1 && <Form.Item><Button type="link" onClick={() => remove(f.name)}>删除</Button></Form.Item>}
-                </Space>
+                  <span className="pr-line-sum">{money(String(lineAmount(items?.[f.name])))}</span>
+                  {fields.length > 1 ? <Button type="text" shape="circle" icon={<DeleteOutlined />} title="删除这一行" aria-label="删除这一行" onClick={() => remove(f.name)} /> : <span />}
+                </div>
               ))}
               <Form.Item>
                 <Button onClick={() => add({})}>+ 加一行</Button>

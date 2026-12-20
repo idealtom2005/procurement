@@ -25,7 +25,7 @@ export const theme: ThemeConfig = {
     Button: { borderRadius: 999, borderRadiusSM: 999, borderRadiusLG: 999, primaryShadow: '0 6px 16px rgba(10, 108, 255, .28)', defaultShadow: 'none', fontWeight: 500,
       defaultBg: 'rgba(118, 118, 128, .13)', defaultBorderColor: 'transparent', defaultHoverBg: 'rgba(10, 108, 255, .1)', defaultHoverBorderColor: 'transparent' },
     Card: { borderRadiusLG: 24, headerFontSize: 20, headerFontSizeSM: 16, headerHeight: 68, headerHeightSM: 52, bodyPaddingSM: 20, headerPaddingSM: 20 },
-    Table: { headerBg: 'transparent', headerSplitColor: 'transparent', headerColor: '#62656f', rowHoverBg: 'rgba(10, 108, 255, .05)', borderColor: '#eceef4' },
+    Table: { headerBg: 'transparent', headerSplitColor: 'transparent', headerColor: '#62656f', cellPaddingBlock: 7, rowHoverBg: 'rgba(10, 108, 255, .05)', borderColor: '#eceef4' },
     Menu: { itemBg: 'transparent', itemHeight: 44, itemBorderRadius: 14, itemSelectedBg: 'rgba(10, 108, 255, .12)', itemSelectedColor: '#0a4fc4', itemHoverBg: 'rgba(28, 28, 34, .05)', activeBarBorderWidth: 0 },
     Modal: { borderRadiusLG: 28, titleFontSize: 18 },
     Segmented: { trackBg: 'rgba(118, 118, 128, .14)', trackPadding: 3, borderRadius: 12, itemSelectedBg: '#fff' },

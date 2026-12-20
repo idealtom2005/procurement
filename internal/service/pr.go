@@ -438,12 +438,17 @@ func (s *PRService) List(ctx context.Context, by Caller, page, size int) ([]mode
 }
 
 // Todo 待我审批。
-func (s *PRService) Todo(ctx context.Context, by Caller) ([]model.PurchaseRequest, error) {
-	list, err := s.prs.ListTodo(ctx, by.Level)
+func (s *PRService) Todo(ctx context.Context, by Caller, page, size int) ([]model.PurchaseRequest, int64, error) {
+	list, total, err := s.prs.ListTodo(ctx, by.Level, page, size)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return list, s.fillNames(ctx, ptrs(list))
+	return list, total, s.fillNames(ctx, ptrs(list))
+}
+
+// Done 我已审批。只看本人批过的，同级别的别人批的不算。
+func (s *PRService) Done(ctx context.Context, by Caller, page, size int) ([]repository.DoneRow, int64, error) {
+	return s.prs.ListDone(ctx, by.ID, page, size)
 }
 
 // fillNames 给页面补上申请人、审批人、物料的名字（6-1）：先收集所有 id，各用一条 IN 查询查出来，不逐行查。
