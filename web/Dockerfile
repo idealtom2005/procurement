@@ -15,5 +15,5 @@ RUN npm run build
 # ---------- 第二阶段：nginx 托管 ----------
 FROM nginx:1.29-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /src/dist /usr/share/nginx/html
+COPY --from=build /src/dist /usr/share/nginx/html/app
 EXPOSE 80

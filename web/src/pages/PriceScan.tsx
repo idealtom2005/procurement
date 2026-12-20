@@ -5,7 +5,7 @@ import { App, Button, Card, Empty, Pagination, Progress, Segmented, Table } from
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, getToken, readSSE } from '../api'
+import { api, BASE, getToken, readSSE } from '../api'
 import { useAuth } from '../auth'
 import { CountUp, IconTile, Pill, SHORT_PAGES } from '../components'
 import type { Tint } from '../theme'
@@ -44,7 +44,7 @@ export default function PriceScan() {
     setLive({ total: 0, done: 0, log: [] })
     let finished = false
     try {
-      const resp = await fetch('/api/v1/price-scans', { method: 'POST', headers: { Authorization: 'Bearer ' + getToken() } })
+      const resp = await fetch(BASE + 'api/v1/price-scans', { method: 'POST', headers: { Authorization: 'Bearer ' + getToken() } })
       if (!resp.headers.get('Content-Type')?.includes('event-stream')) { // 还没开始就被拒绝：别人正在扫、没配密钥
         const j = await resp.json().catch(() => ({ msg: '服务器出错（' + resp.status + '）' }))
         throw new Error(j.msg)

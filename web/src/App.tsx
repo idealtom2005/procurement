@@ -9,7 +9,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { useEffect, useState, type ReactNode } from 'react'
 import { IconTile } from './components'
 import type { Tint } from './theme'
-import { success } from './api'
+import { BASE, success } from './api'
 import { useAuth } from './auth'
 import { LEVEL_NAME, ROLE_NAME } from './types'
 import Login from './pages/Login'
@@ -86,7 +86,7 @@ export default function App() {
     localStorage.setItem(ASSISTANT_OPEN, open ? '1' : '0')
   }
 
-  if (loading) return <div className="splash"><img src="/icon.svg" alt="加载中" /></div>
+  if (loading) return <div className="splash"><img src={BASE + 'icon.svg'} alt="加载中" /></div>
   if (!user) {
     return (
       <Routes>
@@ -109,7 +109,7 @@ export default function App() {
   return (
     <div className={'app' + (assistantOpen ? ' with-assistant' : '')}>
       <aside className="sidebar glass">
-        <div className="brand"><img src="/icon.svg" alt="" /><b>采购系统</b></div>
+        <div className="brand"><img src={BASE + 'icon.svg'} alt="" /><b>采购系统</b></div>
         <Menu mode="inline" inlineCollapsed={narrow} items={groups} selectedKeys={selected ? [selected] : []} onClick={(e) => nav(e.key)} />
       </aside>
 

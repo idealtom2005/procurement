@@ -3,7 +3,7 @@
 企业采购系统和嵌在其中的 AI 采购助手，后端用 Go 实现。
 
 - 采购系统：采购申请、按金额多级审批、供应商比价下单、发货收货、开票、三单匹配、放款，供应商准入、物料、用户管理、管理员看板；MySQL / Redis / Kafka / Elasticsearch
-- 前端（`web/`）：React + TypeScript + Vite + Ant Design，nginx 托管，`/api` 反向代理到 app
+- 前端（`web/`）：React + TypeScript + Vite + Ant Design，nginx 托管，`/app/api` 反向代理到 app
 - AI 采购助手：
   - 手写 Agent 循环，工具按当前用户的权限查数据，提交申请前由用户确认
   - 对话存 Redis，过长时压缩成摘要
@@ -20,7 +20,7 @@
 
 | 组件 | 用来做什么 |
 |---|---|
-| web | nginx：托管编译好的 React 页面，`/api` 转给 app（页面在 http://localhost:8000） |
+| web | nginx：托管编译好的 React 页面，`/app/api` 转给 app（页面在 http://localhost:8000 ，会转到 `/app/`） |
 | app | Go 服务（gin + GORM），分层：中间件 → handler → service → repository；同一个进程里还跑投递程序和两个消费者 |
 | MySQL | 所有业务数据；`outbox_event` 本地消息表，和业务写在同一个事务里 |
 | Redis | 供应商详情缓存（Cache Aside）、幂等键（`SET NX`） |
@@ -92,7 +92,7 @@ go run ./cmd/server        # 读 config.yaml，地址都是 127.0.0.1
 
 `app` 容器和宿主机上的 `go run ./cmd/server` 都占 8080，同时只能起一个（`docker compose stop app`）。
 
-改前端时（要装 Node）：`cd web; npm install; npm run dev`，打开 http://localhost:5173 ，`/api` 由 Vite 转给 8080。
+改前端时（要装 Node）：`cd web; npm install; npm run dev`，打开 http://localhost:5173/app/ ，`/app/api` 由 Vite 转给 8080。
 
 | 中间件 | 宿主机地址 | 容器里的地址 |
 |---|---|---|

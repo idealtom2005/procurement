@@ -1,7 +1,9 @@
 // 页面调后端只走这一个函数：带上 token，按后端的 {code, msg, data} 解包，出错弹提示。
-// 地址只写 /api/v1/...，不写域名和端口：开发时 Vite 转发、上线时 nginx 转发到 Go 服务。
+// 地址只写 /app/api/v1/...，不写域名和端口：开发时 Vite 转发、上线时 nginx 转发到 Go 服务。
 import { message } from 'antd'
 
+// 系统放在哪个路径下，以 / 结尾（vite.config.ts 的 base，现在是 /app/）
+export const BASE = import.meta.env.BASE_URL
 const TOKEN_KEY = 'token'
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
 export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY))
@@ -14,7 +16,7 @@ export class ApiError extends Error {
 
 export async function api<T = any>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
   const token = getToken()
-  const res = await fetch('/api/v1' + path, {
+  const res = await fetch(BASE + 'api/v1' + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -26,7 +28,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   const json = await res.json().catch(() => ({ code: -1, msg: '服务器没有返回 JSON（' + res.status + '）' }))
   if (res.status === 401 && path !== '/auth/login') {
     setToken(null) // token 过期或无效：回登录页
-    location.href = '/login'
+    location.href = BASE + 'login'
   }
   if (json.code !== 0) {
     message.error(json.msg + (json.request_id ? `（请求编号 ${json.request_id}）` : ''))

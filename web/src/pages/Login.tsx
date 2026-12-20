@@ -2,6 +2,7 @@ import { AccountBookFilled, AppstoreFilled, AuditOutlined, CarFilled, FileTextFi
 import { Button, Form, Input, type InputRef } from 'antd'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { BASE } from '../api'
 import { useAuth } from '../auth'
 import { IconTile } from '../components'
 
@@ -40,7 +41,7 @@ export default function Login() {
         <IconTile tint="indigo" size={56}><AppstoreFilled /></IconTile>
       </div>
       <div className="login-card glass">
-        <img className="login-icon" src="/icon.svg" alt="" />
+        <img className="login-icon" src={BASE + 'icon.svg'} alt="" />
         <h1>采购系统</h1>
         <p>申请、审批、下单、收货、付款，一处办完</p>
         <Form form={form} onFinish={onFinish} size="large">

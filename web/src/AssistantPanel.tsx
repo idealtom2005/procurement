@@ -8,7 +8,7 @@ import { Button, Dropdown, Input, Select, Tooltip } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { api, getToken, readSSE, success } from './api'
+import { api, BASE, getToken, readSSE, success } from './api'
 import { useAuth } from './auth'
 import { IconTile } from './components'
 import RichText from './RichText'
@@ -232,7 +232,7 @@ export default function AssistantPanel({ open, onClose }: { open: boolean; onClo
     setInput('')
     setBusy(true)
     try {
-      const resp = await fetch('/api/v1/assistant/chat', {
+      const resp = await fetch(BASE + 'api/v1/assistant/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getToken() },
         body: JSON.stringify({ conversation_id: convId, message: q, model }), // 历史由后端从 Redis 读（6-3）
