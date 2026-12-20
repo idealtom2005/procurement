@@ -7,7 +7,7 @@ import { ReceiveTable, usePaging, type ReceiveRow } from '../components'
 export default function ReceiveTodo() {
   // version 每拿到一次数据加 1，当表格的 key：重建表格，"本次收"回到新的默认值
   const [data, setData] = useState<Page<ReceiveRow> & { version: number }>()
-  const pg = usePaging(data?.total)
+  const pg = usePaging(data?.total, '条', 28) // 28：上面那行说明多占的高度
   const load = () => api<Page<ReceiveRow>>('GET', `/receipts/todo?page=${pg.page}&size=${pg.size}`)
     .then((r) => setData((old) => ({ ...r, version: (old?.version ?? 0) + 1 })), () => setData((old) => old ?? { list: [], total: 0, page: 1, size: 10, version: 0 }))
   useEffect(() => {

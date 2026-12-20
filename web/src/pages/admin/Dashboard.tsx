@@ -37,7 +37,7 @@ export default function Dashboard() {
       <Stat tint="orange" icon={<SafetyCertificateFilled />} label="供应商准入待审核" value={d.pending_suppliers} unit="家" onClick={() => nav('/admin/supplier-review')} />
 
       <Card className="wide" title="近 30 天新建申请" size="small">
-        <ResponsiveContainer width="100%" height={240}>
+        <div className="chart"><ResponsiveContainer width="100%" height="100%">
           <AreaChart data={daily} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
             <defs>
               <linearGradient id="wash" x1="0" y1="0" x2="0" y2="1">
@@ -53,7 +53,7 @@ export default function Dashboard() {
             <Area type="monotone" dataKey="n" stroke="#0a6cff" strokeWidth={2} fill="url(#wash)" activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }}
               isAnimationActive={!drawn} animationDuration={1000} onAnimationEnd={() => setDrawn(true)} />
           </AreaChart>
-        </ResponsiveContainer>
+        </ResponsiveContainer></div>
       </Card>
       <Card className="half" title="申请状态分布" size="small"><Bars rows={status} /></Card>
       <Card className="half" title="待审批积压" size="small"><Bars rows={backlog} /></Card>

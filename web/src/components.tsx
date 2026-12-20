@@ -9,19 +9,46 @@ export function Pill({ color = 'default', dot, children }: { color?: string; dot
   return <span className={`pill pill-${color}`}>{dot && <i />}{children}</span>
 }
 
+// 列表页一屏放得下几行：窗口高度减去固定占掉的部分，再除以行高。这几个数和 styles.css 的"列表页"那段一致。
+// 浏览器缩放到 80% 时窗口能放的内容变多，行数就跟着变多，不会在底下留一大块空白
+const LIST_CHROME = 246 // 顶栏、标题、分页和留白
+const HEAD_ROW = 36
+const ROW = 40
+const rowsFit = (extra: number) => Math.min(100, Math.max(10, Math.floor((innerHeight - LIST_CHROME - extra - HEAD_ROW) / ROW)))
+
 // 后端分页的列表共用：记住第几页、每页几条，props 直接给 Table 的 pagination。
+// 每页条数默认按窗口高度来，窗口变了跟着变；用户自己选过就按他选的。extra 是表格上面还有别的内容（比如一行说明）占的高度。
 // total 是后端返回的总条数；办完一条后最后一页空了（比如收完最后一行），自动退回前一页
-export function usePaging(total: number | undefined, unit = '条') {
-  const [page, setPage] = useState(1)
-  const [size, setSize] = useState(10)
+export function usePaging(total: number | undefined, unit = '条', extra = 0) {
+  const [{ page, size }, set] = useState(() => ({ page: 1, size: rowsFit(extra) }))
+  const [fit, setFit] = useState(size)
+  const [chosen, setChosen] = useState(false)
+  const setPage = (p: number) => set((v) => ({ ...v, page: p }))
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const f = () => { // 拖窗口时一秒触发几十次，停下来再算，免得一直发请求
+      clearTimeout(timer)
+      timer = setTimeout(() => setFit(rowsFit(extra)), 200)
+    }
+    addEventListener('resize', f)
+    return () => { clearTimeout(timer); removeEventListener('resize', f) }
+  }, [extra])
+  useEffect(() => { // 行数变了：翻到原来第一行所在的那一页，不跳走
+    if (!chosen) set((v) => (v.size === fit ? v : { page: Math.floor(((v.page - 1) * v.size) / fit) + 1, size: fit }))
+  }, [fit, chosen])
   useEffect(() => {
     if (total !== undefined && page > 1 && (page - 1) * size >= total) setPage(Math.max(1, Math.ceil(total / size)))
   }, [total, page, size])
   return {
     page, size, setPage,
     props: {
-      current: page, pageSize: size, total, showSizeChanger: (total ?? 0) > 10, showQuickJumper: (total ?? 0) > size, pageSizeOptions: [10, 20, 50], showTotal: (t: number) => `共 ${t} ${unit}`,
-      onChange: (p: number, s: number) => { setPage(s === size ? p : 1); setSize(s) }, // 改了每页条数就回到第 1 页
+      current: page, pageSize: size, total, showSizeChanger: (total ?? 0) > 10, showQuickJumper: (total ?? 0) > size,
+      pageSizeOptions: [...new Set([fit, 10, 20, 50])].sort((a, b) => a - b), showTotal: (t: number) => `共 ${t} ${unit}`,
+      onChange: (p: number, s: number) => {
+        if (s === size) return setPage(p)
+        setChosen(s !== fit)
+        set({ page: 1, size: s }) // 改了每页条数就回到第 1 页
+      },
     } satisfies TablePaginationConfig,
   }
 }

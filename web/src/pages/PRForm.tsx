@@ -96,7 +96,7 @@ export default function PRForm() {
   }
 
   return (
-    <Card title={id ? '修改申请' : '新建采购申请'} style={{ maxWidth: 1080 }}>
+    <Card title={id ? '修改申请' : '新建采购申请'}>
       <Form form={form} layout="vertical" onFinish={onFinish}>
         <Form.Item name="title" label="标题" rules={[{ required: true }]}>
           <Input placeholder="如：研发部新员工显示器" />

@@ -110,11 +110,16 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .ant-table-thead .ant-table-cell { white-space: nowrap; font-weight: 500 !important; font-size: 13px; }
 .ant-table-tbody > .ant-table-row:last-child > .ant-table-cell { border-bottom-color: transparent !important; }
 .ant-table-cell { font-variant-numeric: tabular-nums; }
-/* 列表页：表格最高到窗口底部，行多了在表格里滚，表头和分页一直看得到。246px 是顶栏、标题、分页和留白加起来的高度 */
-.page > .ant-card > .ant-card-body > .ant-table-wrapper .ant-table-content { max-height: max(260px, 100dvh - 246px); overflow: auto; }
-.page > .ant-card > .ant-card-body > .ant-typography + .ant-table-wrapper .ant-table-content { max-height: max(260px, 100dvh - 292px); }
+/* 列表页：表格高度撑满窗口，行多了在表格里滚，表头和分页一直看得到。246px 是顶栏、标题、分页和留白加起来的高度，
+   行高固定 40px：components.tsx 的 rowsFit 按这两个数算一页放几行，改一处要改两处 */
+.page > .ant-card > .ant-card-body > .ant-table-wrapper .ant-table-content { height: max(260px, 100dvh - 246px); overflow: auto; }
+.page > .ant-card > .ant-card-body > .ant-typography + .ant-table-wrapper .ant-table-content { height: max(260px, 100dvh - 274px); overflow: auto; }
 .page > .ant-card > .ant-card-body > .ant-table-wrapper .ant-table-thead .ant-table-cell { position: sticky; top: 0; z-index: 2; background: #fbfbfe !important; }
 .page > .ant-card > .ant-card-body > .ant-table-wrapper .ant-table-thead .ant-table-cell.act { z-index: 3; }
+.page > .ant-card > .ant-card-body > .ant-table-wrapper .ant-table-cell { padding-block: 0 !important; height: 40px; }
+.page > .ant-card > .ant-card-body > .ant-table-wrapper .ant-table-thead .ant-table-cell { height: 36px; }
+.page > .ant-card > .ant-card-body > .ant-table-wrapper .ant-table-cell.wrap { padding-block: 4px !important; }
+.page > .ant-card > .ant-card-body > .ant-descriptions + .ant-table-wrapper .ant-table-content { height: auto; } /* 发票详情不是列表页 */
 .page .ant-pagination { margin-bottom: 0 !important; }
 .ant-pagination-options-quick-jumper input { width: 48px !important; }
 /* 多行输入框：固定高度，字多了在框里滚，不能拖着拉伸 */
@@ -157,8 +162,15 @@ button.stat:active { transform: scale(.97); }
 .bars > div > div { height: 10px; border-radius: 999px; background: rgba(118, 118, 128, .12); overflow: hidden; }
 .bars i { display: block; height: 100%; border-radius: 999px; transform-origin: left; animation: grow .9s var(--ease) backwards .15s; }
 .bars b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* 看板撑满窗口：多出来的高度给折线图。96px 是顶栏和上下留白 */
+.dash { min-height: calc(100dvh - 96px); grid-template-rows: auto minmax(0, 1fr) auto; }
+.dash .wide { display: flex; flex-direction: column; }
+.dash .wide .ant-card-body { flex: 1; }
+.dash .chart { position: relative; height: 100%; min-height: 170px; }
+.dash .chart > * { position: absolute; inset: 0; }
 /* 中间这栏变窄时（窗口小，或者助手拉宽了）换成两列 */
 @container (max-width: 760px) {
+  .dash { grid-template-rows: none; }
   .stat { grid-column: span 6; }
   .dash .half { grid-column: span 12; }
   .hello span { display: none; }
