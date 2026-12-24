@@ -1,7 +1,7 @@
 # 一条命令把 K8s 这一套起起来，可以重复跑。在 projects/procurement 下（PowerShell 7）：
 #   k8s/up.ps1
 # 要先装 Docker Desktop 和 k3d（scoop install k3d），并把 k8s/.env.example 复制成 k8s/.env 填好
-# ES 用的是 compose.yaml 那份，要先起着：docker compose up -d elasticsearch
+# ES 用的是 compose.yaml 那份，要先起着：docker compose up -d --wait elasticsearch
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true # 任何一条命令失败就停
 Set-Location "$PSScriptRoot/.."
@@ -13,7 +13,7 @@ docker build -t procurement-web:k8s-1 ./web
 
 # 2. 集群外面的 MySQL、Redis、Kafka；init 写好账号和主数据就退出
 docker compose -f k8s/middleware.yaml up -d --wait mysql redis kafka
-docker compose -f k8s/middleware.yaml up init
+docker compose -f k8s/middleware.yaml run --rm init # 用 run：init 失败这里就会停；up 不管它的退出码
 
 # 3. 集群。k3d 看不到本机 Docker 里的镜像，要导进去
 if (-not (k3d cluster list -o json | ConvertFrom-Json | Where-Object name -EQ 'procurement')) {

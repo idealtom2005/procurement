@@ -86,7 +86,7 @@ func run(cfgPath string) error {
 	}
 
 	addr := fmt.Sprintf(":%d", cfg.Server.Port)
-	// 不设写超时：助手的 SSE 回答可能要几分钟
+	// 不设写超时：助手的 SSE 回答最长 90 秒，异常扫描最长 4 分钟
 	srv := &http.Server{Addr: addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
@@ -116,5 +116,5 @@ func run(cfgPath string) error {
 	return nil
 }
 
-// shutdownTimeout 停机时最多等请求多久。K8s 的 terminationGracePeriodSeconds 要比它长，不然没等完就被强制杀掉
+// shutdownTimeout 停机时最多等请求多久。K8s 的 terminationGracePeriodSeconds、Compose 的 stop_grace_period 要比它长，不然没等完就被强制杀掉
 const shutdownTimeout = 30 * time.Second

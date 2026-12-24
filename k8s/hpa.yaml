@@ -6,7 +6,8 @@ metadata:
 spec:
   scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: app }
   minReplicas: 2
-  # 每个副本最多 20 个 MySQL 连接：5 个副本加上更新时多出来的 1 个，共 120，MySQL 上限是 151
+  # 每个副本最多 20 个 MySQL 连接：5 个副本加上更新时多起的 1 个，共 120，MySQL 上限是 151。
+  # 正在停的旧副本不算在内，也占着连接，最坏会超过 151；再加副本就要调小 app-config.yaml 里的 max_open_conns
   maxReplicas: 5
   metrics:
     - type: Resource

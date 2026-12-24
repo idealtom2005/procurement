@@ -12,6 +12,8 @@ for ($i = 1; $i -le $Rounds; $i++) {
     Start-Sleep 10
     kubectl set image deploy/app app=$next | Out-Null
     kubectl rollout status deploy/app --timeout=90s | Select-Object -Last 1 | Out-Null
+    # 新副本起不来时，旧的会一直服务，失败数也是 0，但那是假的
+    if ($LASTEXITCODE) { throw "更新没有完成，这一轮不算，看看 kubectl get pods" }
     "第 $i 轮  $now → $next"
     Receive-Job $job -Wait -AutoRemoveJob
     Start-Sleep 20 # 等旧副本走干净，不影响下一轮

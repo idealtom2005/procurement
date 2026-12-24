@@ -93,7 +93,7 @@ docker compose down -v     # 连数据卷一起删，下次 up 就是全新的
 
 ## 部署到 Kubernetes
 
-本机用 k3d 起一个单节点集群，前端和应用跑在集群里，MySQL、Redis、Kafka 放在集群外，由 Compose 跑。这一套和上面的一键启动互不影响。
+本机用 k3d 起一个单节点集群，前端和应用跑在集群里，MySQL、Redis、Kafka 放在集群外，由 Compose 跑。这一套和上面的一键启动互不影响，在线演示跑的是一键启动那一套。
 
 ```
 浏览器 → 127.0.0.1:8088 → Ingress（Traefik）→ web（nginx）× 2 → app × 2～5
@@ -104,7 +104,7 @@ docker compose down -v     # 连数据卷一起删，下次 up 就是全新的
 要装 Docker Desktop、PowerShell 7 和 k3d：
 
 ```powershell
-docker compose up -d elasticsearch        # ES 和一键启动共用，索引分开
+docker compose up -d --wait elasticsearch # ES 和一键启动共用，索引分开
 Copy-Item k8s/.env.example k8s/.env       # 填 JWT_SECRET，大模型密钥可以不填
 k8s/up.ps1                                # 构建镜像、建集群、部署，可以重复跑
 ```
@@ -126,34 +126,38 @@ k8s/up.ps1                                # 构建镜像、建集群、部署，
 
 | 实验 | 改前 | 改后 | 改了什么 |
 |---|---|---|---|
-| 压测 40 秒，中途更新版本，失败的请求数 | 340 / 296 / 215 | 0 / 0 / 0 | 就绪探针、停机前等 5 秒、优雅停机（只加就绪探针：157 / 178 / 277） |
+| 压测 40 秒，中途更新版本，失败的请求数 | 340 / 296 / 215（共 4508 / 3733 / 3546 个，6%～8%） | 0 / 0 / 0（共 8807 / 8915 / 8713 个） | 就绪探针、停机前等 5 秒、优雅停机（只加就绪探针：157 / 178 / 277 个失败） |
 | 两个副本投递 2000 条消息，重复的条数 | 300 / 600 / 200 | 0 / 0 / 0 | `FOR UPDATE SKIP LOCKED` + 读已提交 |
 | 压测中删掉一个副本 | | 3.3～4.3 秒补回来，失败 0 | |
 | 压测 2.5 分钟 | | 2 个副本约 47 秒扩到 5 个，每秒请求数从 224 升到 287～378；停止约 5 分钟后缩回 2 个 | 自动伸缩 |
 
 - 副本多了 1.5 倍，请求数没有按比例涨：MySQL 和压测程序都在同一台电脑上，压测时 MySQL 自己占了 3 个多核。
+- 改前的请求总数只有一半：有些请求连到了已经停掉的副本，一直等到超时，把并发占住了。
+- 更新时，进行中的请求最多等 30 秒。助手一次回答最长 90 秒，超过 30 秒的会被切断，要重新问。
 - 进程被强杀（来不及收尾）时，仍会失败 80～200 个请求，要等 K8s 发现它没了才不再派请求。
-- 抢占锁只防"几个副本同时扫到同一条"。发完、还没标记就崩溃，仍会重发，所以消费端去重不能去掉。
+- `SKIP LOCKED` 只防"几个副本同时扫到同一条"。发完、还没标记就崩溃，仍会重发，所以消费端去重不能去掉。
 - 数据库停 45 秒：应用变成"未就绪"，不接请求，没有被重启；数据库恢复后 9 秒内自动恢复。
 
-重跑实验（改前的镜像从加优雅停机之前的提交构建）：
+重跑实验（要装 Go）：
 
 ```powershell
 kubectl delete hpa app; kubectl scale deploy/app --replicas=2     # 前三个实验先固定副本数
+docker tag procurement-app:k8s-1 procurement-app:k8s-2            # 同样的代码两个标签，来回换就是一次次真的更新
+k3d image import -c procurement procurement-app:k8s-2
 k8s/lab/rollout.ps1 -A procurement-app:k8s-1 -B procurement-app:k8s-2
 k8s/lab/relay.ps1
 k8s/lab/heal.ps1                                                  # 加 -Crash 是强杀进程
 kubectl apply -f k8s/hpa.yaml; k8s/lab/hpa.ps1
 ```
 
-测改前：
+测改前（镜像从加优雅停机之前的提交构建）：
 
 ```powershell
 git worktree add ../procurement-before d50c166
 docker build -t procurement-app:before ../procurement-before; docker tag procurement-app:before procurement-app:before-b
-docker tag procurement-app:k8s-1 procurement-app:k8s-2            # 同样的代码两个标签，来回更新
-k3d image import -c procurement procurement-app:before procurement-app:before-b procurement-app:k8s-2
-kubectl apply -f k8s/lab/app-1-bare.yaml                          # 或 app-2-ready.yaml；测完 kubectl apply -f k8s/app.yaml
+k3d image import -c procurement procurement-app:before procurement-app:before-b
+kubectl delete hpa app --ignore-not-found
+kubectl apply -f k8s/lab/app-1-bare.yaml                          # 或 app-2-ready.yaml；测完 kubectl apply -f k8s/app.yaml -f k8s/hpa.yaml
 k8s/lab/rollout.ps1 -A procurement-app:before -B procurement-app:before-b
 ```
 

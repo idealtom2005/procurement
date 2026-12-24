@@ -132,6 +132,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    stop_grace_period: 45s                          # 默认 10 秒就强制杀掉；要大于程序里等请求的 30 秒加投递收尾的 10 秒
     restart: unless-stopped                         # 进程挂了自动拉起
 
   # 6-1：前端。nginx 托管编译好的 React 页面，/api 反向代理给 app。浏览器打开 http://localhost:8000
