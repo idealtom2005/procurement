@@ -14,6 +14,14 @@
 
 设计文档：[docs/design.md](docs/design.md)。
 
+## 在线演示
+
+[![宣传片（点击观看）](docs/images/promo-cover.jpg)](https://desktop-hufmb21.tail7ede26.ts.net/#video)
+
+- 官网和宣传片（约 2 分钟）：<https://desktop-hufmb21.tail7ede26.ts.net/>
+- 在线体验系统：<https://desktop-hufmb21.tail7ede26.ts.net/app/>，账号和密码请向项目作者索取
+- 演示跑在作者自己的电脑上，打不开说明暂时没开
+
 ## 架构
 
 ![架构](docs/images/p4-10_arch.svg)
