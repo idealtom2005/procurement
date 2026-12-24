@@ -1,0 +1,16 @@
+# 本机 K8s 集群（k3d：把轻量版 K8s "k3s" 跑在一个 Docker 容器里，自带 Traefik 入口和 metrics-server）
+#   k3d cluster create --config k8s/cluster.yaml
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: procurement
+servers: 1 # 单节点：省内存，演示不了整台机器坏掉
+agents: 0
+image: rancher/k3s:v1.34.2-k3s1
+network: procurement-k8s_default # 接进 middleware.yaml 的网络，Pod 才能用 mysql、redis、kafka 这几个名字
+kubeAPI:
+  hostIP: "127.0.0.1"
+  hostPort: "6550"
+ports:
+  - port: 127.0.0.1:8088:80 # 浏览器 → 8088 → Traefik（Ingress）
+    nodeFilters: [loadbalancer]

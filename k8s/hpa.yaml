@@ -1,0 +1,16 @@
+# 自动伸缩：每 15 秒看一次应用的平均 CPU（数据来自 k3s 自带的 metrics-server），超过目标就加副本，低了就减
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: app
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: app }
+  minReplicas: 2
+  # 每个副本最多 20 个 MySQL 连接：5 个副本加上更新时多出来的 1 个，共 120，MySQL 上限是 151
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 } # 预留量（0.2 核）的 70%，平均每个副本 0.14 核
+  # 减副本用默认的：低负载持续 5 分钟才减，免得流量一抖就来回加减

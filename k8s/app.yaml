@@ -1,0 +1,61 @@
+# 应用。副本数写在 hpa.yaml 里（2～5 个，按 CPU 自动加减），这里不写，不然每次 apply 都会改回去
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  selector:
+    matchLabels: { app: app }
+  strategy:
+    rollingUpdate:
+      maxSurge: 1 # 更新时先多起 1 个新的
+      maxUnavailable: 0 # 新的能接请求了，才停 1 个旧的
+  template:
+    metadata:
+      labels: { app: app }
+    spec:
+      # 从通知停止到强制杀掉，最多给多久。要大于下面的 5 秒 + 程序里等请求的 30 秒 + 投递程序收尾的 10 秒
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: app
+          image: procurement-app:k8s-1
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef: { name: app-secret } # 数据库地址、各种密钥，up.ps1 从 k8s/.env 生成
+          volumeMounts:
+            - { name: config, mountPath: /app/config.yaml, subPath: config.yaml }
+
+          # 就绪：能接请求吗？不行就先不派请求来。查 MySQL
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8080 }
+            periodSeconds: 2
+            timeoutSeconds: 2
+          # 存活：进程还活着吗？连续 3 次没回答就重启。不查 MySQL，不然数据库一抖动，全部副本一起重启
+          livenessProbe:
+            httpGet: { path: /livez, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+          lifecycle:
+            preStop:
+              # 停副本时，"别再派请求给它"和"通知它停"是同时发出去的，前一个传到各处要一会儿。
+              # 先照常干活 5 秒，等新请求不来了，再通知程序停
+              sleep: { seconds: 5 }
+
+          resources:
+            requests: { cpu: 200m, memory: 64Mi } # 预留 0.2 核；HPA 的百分比就是按它算的
+            limits: { cpu: "1", memory: 256Mi } # 最多用 1 核，压测时不把整台电脑占满
+      volumes:
+        - name: config
+          configMap: { name: app-config }
+---
+# 几个副本共用的固定地址。名字和端口要和 web/nginx.conf 里的 app:8080 一致
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  selector: { app: app }
+  ports:
+    - port: 8080

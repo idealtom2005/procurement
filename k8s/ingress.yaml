@@ -1,0 +1,15 @@
+# 集群的大门：所有请求都给 web，页面和接口走同一个地址。k3s 自带的 Traefik 按这条规则转发
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: procurement
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port: { number: 80 }

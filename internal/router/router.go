@@ -34,7 +34,9 @@ func New(mode string, secret []byte, idem gin.HandlerFunc, h Handlers) *gin.Engi
 	// 顺序有讲究：RequestID 最先（后面每一站都要用编号）；AccessLog 包在 Recovery 外面（panic 变成 500 后也记得到）
 	r.Use(mw.RequestID(), mw.AccessLog(), mw.Recovery())
 
-	r.GET("/healthz", h.Health.Check)
+	r.GET("/livez", h.Health.Live)    // K8s 存活探针：不行就重启
+	r.GET("/readyz", h.Health.Ready)  // K8s 就绪探针：不行就先不派请求
+	r.GET("/healthz", h.Health.Ready) // Compose 的 healthcheck 在用
 
 	api := r.Group("/api/v1")
 	api.POST("/auth/login", h.Auth.Login) // 公开：还没有 token

@@ -1,0 +1,49 @@
+# K8s 那套应用用的 MySQL、Redis、Kafka，放在集群外面，由 Compose 跑。
+# 和 ../compose.yaml（线上演示）完全分开：项目名不同，容器、网络、数据卷就都是另一份，填错地址也碰不到演示数据。
+# 端口只开 MySQL 的 3309（本机排查用）；集群接进这个项目的网络，直接用服务名 mysql、redis、kafka 访问。
+#
+#   docker compose -f k8s/middleware.yaml up -d
+name: procurement-k8s
+
+services:
+  mysql:
+    extends: { file: ../compose.yaml, service: mysql } # 镜像、建表、健康检查都沿用，下面只写不一样的
+    environment:
+      MYSQL_DATABASE: procurement_k8s
+    ports: !override
+      - "127.0.0.1:3309:3306"
+    restart: unless-stopped
+
+  redis:
+    extends: { file: ../compose.yaml, service: redis }
+    ports: !reset []
+    restart: unless-stopped
+
+  # Kafka 会把自己的地址告诉客户端。走 9092 连上来的，它报的是 kafka:9092，所以集群里也要认得 kafka 这个名字
+  kafka:
+    extends: { file: ../compose.yaml, service: kafka }
+    ports: !reset []
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx256m # 默认 1GB，本机内存紧
+    healthcheck:
+      interval: 60s # 每次检查都要起一个 Java 进程，5 秒一次会占满两个核，压测数字就不准了
+    restart: unless-stopped
+
+  # 写账号、主数据、导 ES，跑完就退出。配置用 K8s 那份（ES 索引是 material_k8s，不碰演示的 material）
+  init:
+    extends: { file: ../compose.yaml, service: init }
+    image: procurement-app:k8s-1 # 不用默认标签，那是线上演示的镜像
+    environment:
+      MYSQL_DSN: "root:root@tcp(mysql:3306)/procurement_k8s?charset=utf8mb4&parseTime=True&loc=Local"
+      ES_ADDR: "http://host.docker.internal:9200"
+      JWT_SECRET: "init-does-not-sign-tokens" # release 模式必须有值，这里用不到
+    volumes:
+      - ./app-config.yaml:/app/config.yaml:ro
+    depends_on: !override
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
+  redis_data:
+  kafka_data:

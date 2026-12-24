@@ -2,6 +2,7 @@ package mq
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/segmentio/kafka-go"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // EnsureTopic 没有这个 topic 就建一个（partitions 个分区，单节点所以 1 个副本）。已经有了不报错。
@@ -67,11 +69,15 @@ func NewRelay(db *gorm.DB, w *kafka.Writer) *Relay {
 }
 
 // Run 一直跑到 ctx 取消。发失败只打日志，消息还在表里，下一轮再发。
+// 正在发的这一批不跟着 ctx 取消：Kafka 收到了、却没来得及标成已发送，别的副本会再发一遍。
 func (r *Relay) Run(ctx context.Context) {
 	t := time.NewTicker(r.Interval)
 	defer t.Stop()
 	for {
-		if _, err := r.SendOnce(ctx); err != nil && ctx.Err() == nil {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_, err := r.SendOnce(sctx)
+		cancel()
+		if err != nil {
 			slog.WarnContext(ctx, "投递失败，消息留在本地消息表，下一轮再发", "err", err)
 		}
 		select {
@@ -85,9 +91,25 @@ func (r *Relay) Run(ctx context.Context) {
 // SendOnce 发一批（最多 100 条），返回发了几条。
 // 顺序是"先发 Kafka，再改已发送"：发完、改之前挂了，下次会再发一次（至少一次），消费者要能接受重复。
 // 反过来"先改再发"，改完、发之前挂了，这条就永远不发了（丢消息），所以不这样写。
-func (r *Relay) SendOnce(ctx context.Context) (int, error) {
+//
+// 几个副本会同时扫这张表，所以查的时候就把行锁住，直到标成已发送才放开：
+//   - FOR UPDATE SKIP LOCKED：别人锁住的行直接跳过，去拿后面的，不排队等。各发各的，不会重复。
+//   - 读已提交：默认的可重复读会连行后面的空隙一起锁（间隙锁），发 Kafka 期间审批就插不进新消息，要等。
+//     实测可重复读下插入会锁等待超时，读已提交下马上成功。
+//
+// 不同批次之间不再保证先后。现在的两种消息都不怕：批准一张申请只有一条；物料变更是收到后再查最新的。
+func (r *Relay) SendOnce(ctx context.Context) (n int, err error) {
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		n, err = r.sendBatch(ctx, tx)
+		return err
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	return n, err
+}
+
+func (r *Relay) sendBatch(ctx context.Context, tx *gorm.DB) (int, error) {
 	var evs []OutboxEvent
-	if err := r.db.WithContext(ctx).Where("status = 0").Order("id").Limit(100).Find(&evs).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		Where("status = 0").Order("id").Limit(100).Find(&evs).Error; err != nil {
 		return 0, err
 	}
 	if len(evs) == 0 {
@@ -102,7 +124,7 @@ func (r *Relay) SendOnce(ctx context.Context) (int, error) {
 	if err := r.w.WriteMessages(ctx, msgs...); err != nil {
 		return 0, err
 	}
-	err := r.db.WithContext(ctx).Model(&OutboxEvent{}).Where("id IN ?", ids).
+	err := tx.Model(&OutboxEvent{}).Where("id IN ?", ids).
 		Updates(map[string]any{"status": 1, "sent_at": time.Now()}).Error
 	return len(evs), err
 }

@@ -91,6 +91,80 @@ docker compose down -v     # 连数据卷一起删，下次 up 就是全新的
 | `LLM_GATEWAY_URL`、`LLM_GATEWAY_KEY` | 走 AI 网关时填，不填就直连 |
 | `JWT_SECRET` | 签登录 token 的密钥，对外开放前必须设 |
 
+## 部署到 Kubernetes
+
+本机用 k3d 起一个单节点集群，前端和应用跑在集群里，MySQL、Redis、Kafka 放在集群外，由 Compose 跑。这一套和上面的一键启动互不影响。
+
+```
+浏览器 → 127.0.0.1:8088 → Ingress（Traefik）→ web（nginx）× 2 → app × 2～5
+                                                                  ↓
+                                 集群外：MySQL、Redis、Kafka（Compose）、Elasticsearch
+```
+
+要装 Docker Desktop、PowerShell 7 和 k3d：
+
+```powershell
+docker compose up -d elasticsearch        # ES 和一键启动共用，索引分开
+Copy-Item k8s/.env.example k8s/.env       # 填 JWT_SECRET，大模型密钥可以不填
+k8s/up.ps1                                # 构建镜像、建集群、部署，可以重复跑
+```
+
+打开 http://127.0.0.1:8088/app/ 。
+
+| 文件 | 内容 |
+|---|---|
+| `k8s/app.yaml`、`web.yaml` | 应用和前端：滚动更新、探针、停机前的等待、CPU 和内存限额 |
+| `k8s/ingress.yaml` | 统一入口 |
+| `k8s/hpa.yaml` | 按 CPU 自动伸缩，2～5 个副本 |
+| `k8s/app-config.yaml`、`.env` | 做成 ConfigMap 和 Secret；`.env` 不进仓库 |
+| `k8s/cluster.yaml`、`middleware.yaml` | 集群本身，和集群外的 MySQL、Redis、Kafka |
+| `k8s/lab/` | 下面几个对比实验的脚本 |
+
+### 实测
+
+都在一台电脑上测。压测是 50 并发请求申请详情；前三项固定 2 个副本、各测 3 轮，自动伸缩测了 1 轮。
+
+| 实验 | 改前 | 改后 | 改了什么 |
+|---|---|---|---|
+| 压测 40 秒，中途更新版本，失败的请求数 | 340 / 296 / 215 | 0 / 0 / 0 | 就绪探针、停机前等 5 秒、优雅停机（只加就绪探针：157 / 178 / 277） |
+| 两个副本投递 2000 条消息，重复的条数 | 300 / 600 / 200 | 0 / 0 / 0 | `FOR UPDATE SKIP LOCKED` + 读已提交 |
+| 压测中删掉一个副本 | | 3.3～4.3 秒补回来，失败 0 | |
+| 压测 2.5 分钟 | | 2 个副本约 47 秒扩到 5 个，每秒请求数从 224 升到 287～378；停止约 5 分钟后缩回 2 个 | 自动伸缩 |
+
+- 副本多了 1.5 倍，请求数没有按比例涨：MySQL 和压测程序都在同一台电脑上，压测时 MySQL 自己占了 3 个多核。
+- 进程被强杀（来不及收尾）时，仍会失败 80～200 个请求，要等 K8s 发现它没了才不再派请求。
+- 抢占锁只防"几个副本同时扫到同一条"。发完、还没标记就崩溃，仍会重发，所以消费端去重不能去掉。
+- 数据库停 45 秒：应用变成"未就绪"，不接请求，没有被重启；数据库恢复后 9 秒内自动恢复。
+
+重跑实验（改前的镜像从加优雅停机之前的提交构建）：
+
+```powershell
+kubectl delete hpa app; kubectl scale deploy/app --replicas=2     # 前三个实验先固定副本数
+k8s/lab/rollout.ps1 -A procurement-app:k8s-1 -B procurement-app:k8s-2
+k8s/lab/relay.ps1
+k8s/lab/heal.ps1                                                  # 加 -Crash 是强杀进程
+kubectl apply -f k8s/hpa.yaml; k8s/lab/hpa.ps1
+```
+
+测改前：
+
+```powershell
+git worktree add ../procurement-before d50c166
+docker build -t procurement-app:before ../procurement-before; docker tag procurement-app:before procurement-app:before-b
+docker tag procurement-app:k8s-1 procurement-app:k8s-2            # 同样的代码两个标签，来回更新
+k3d image import -c procurement procurement-app:before procurement-app:before-b procurement-app:k8s-2
+kubectl apply -f k8s/lab/app-1-bare.yaml                          # 或 app-2-ready.yaml；测完 kubectl apply -f k8s/app.yaml
+k8s/lab/rollout.ps1 -A procurement-app:before -B procurement-app:before-b
+```
+
+停掉和删除：
+
+```powershell
+k3d cluster stop procurement                          # 停集群；再开用 k3d cluster start procurement
+docker compose -f k8s/middleware.yaml stop            # 停这一套的 MySQL、Redis、Kafka
+k3d cluster delete procurement                        # 删集群，数据还在；下次 k8s/up.ps1 重建
+```
+
 ## 开发时：中间件在 Docker，应用在宿主机
 
 ```powershell

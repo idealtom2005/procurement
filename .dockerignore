@@ -3,6 +3,7 @@
 docs
 docker
 web
+k8s
 *.md
 
 .env

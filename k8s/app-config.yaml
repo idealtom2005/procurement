@@ -1,0 +1,38 @@
+# K8s 里应用的配置，做成 ConfigMap 挂到容器的 /app/config.yaml，替换镜像里自带的那份。
+# 这里只放不保密的；数据库地址（带密码）、JWT 密钥、大模型密钥在 Secret 里，用环境变量传。
+# 没写的项用代码里的默认值（internal/config）。
+server:
+  port: 8080
+  mode: release        # 不打印路由表；没设 JWT_SECRET 就拒绝启动
+
+log:
+  level: info
+  format: json
+
+mysql:
+  max_open_conns: 20   # 每个副本最多 20 个连接：副本数 × 20 不能超过 MySQL 的 max_connections（151）
+  max_idle_conns: 10
+  conn_max_lifetime: 1h
+  slow_threshold: 200ms
+  sql_log: false
+
+redis:
+  addr: "redis:6379"
+  ttl: 10m
+  null_ttl: 1m
+
+kafka:
+  brokers: ["kafka:9092"]
+  group: po-generator
+
+es:
+  # 和线上演示共用一个 ES，索引分开。host.docker.internal 指本机
+  addr: "http://host.docker.internal:9200"
+  index: material_k8s
+  group: es-sync
+
+auth:
+  token_ttl: 24h
+
+rag:
+  index: policy_chunk  # 采购制度的索引，应用只读，共用

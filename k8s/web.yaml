@@ -1,0 +1,37 @@
+# 前端：nginx 托管页面，/app/api 转给 app。
+# nginx.conf 里写死了 http://app:8080，和 Compose 共用一份：K8s 里的 Service 也叫 app、也是 8080，所以不用改
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      containers:
+        - name: web
+          image: procurement-web:k8s-1
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet: { path: /app/, port: 80 }
+            periodSeconds: 2
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 } # 原因见 app.yaml；nginx 收到停止信号后自己会把手上的请求做完
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: { app: web }
+  ports:
+    - port: 80
